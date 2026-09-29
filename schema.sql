@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS ai_price_watch (
   last_scan_at TEXT,
   scan_status TEXT NOT NULL DEFAULT 'unscanned',
   scan_error TEXT NOT NULL DEFAULT '',
+  scan_provider TEXT NOT NULL DEFAULT 'free',
+  search_sources TEXT NOT NULL DEFAULT '[]',
   best_total_azn REAL,
   best_product_azn REAL,
   best_shipping_azn REAL,

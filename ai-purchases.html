@@ -40,7 +40,7 @@
         </div>
       </header>
       <section class="heading ai-heading">
-        <div><p class="ai-kicker">PULSUZ QİYMƏT MONİTORU</p><h1>AI Alış Köməkçisi</h1><p>Stokdakı məhsullar üçün daha ucuz alış variantlarını axtarır, təxmini karqonu əlavə edir və yaxşı fürsət tapanda bildiriş göndərir.</p></div>
+        <div><p class="ai-kicker">QİYMƏT MONİTORU + AI AXTARIŞ</p><h1>AI Alış Köməkçisi</h1><p>Stokdakı məhsullar üçün daha ucuz alış variantlarını axtarır, təxmini karqonu əlavə edir və yaxşı fürsət tapanda bildiriş göndərir.</p></div>
         <button id="scanAll" class="primary">Hamısını yoxla</button>
       </section>
       <section class="ai-summary" aria-live="polite">
@@ -49,13 +49,14 @@
         <article><span>Potensial qənaət</span><b id="savingTotal">—</b><small>vahid alış üzrə</small></article>
         <article><span>Yoxlama</span><b>Növbə ilə</b><small>6 saatdan köhnə nəticələr</small></article>
       </section>
+      <aside class="ai-provider" aria-live="polite"><b id="aiProviderStatus">OpenAI vəziyyəti yoxlanır…</b><p id="aiProviderHelp"></p></aside>
       <section class="ai-toolbar">
         <label class="ai-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="search" type="search" placeholder="Məhsul adı ilə axtar..." /></label>
         <select id="dealFilter" aria-label="Fürsət filtri"><option value="all">Hamısı</option><option value="deals">Yalnız ucuz tapılanlar</option><option value="error">Yoxlaması alınmayanlar</option><option value="unscanned">Hələ yoxlanmayanlar</option></select>
       </section>
       <div id="status" class="ai-status" role="status" aria-live="polite"></div>
       <section id="watchList" class="ai-watch-list"></section>
-      <aside class="ai-note"><b>Necə işləyir?</b><p>Bu versiya ödənişli AI API istifadə etmir. Açıq web axtarışından və mağaza səhifələrinin qiymət metadata-sından istifadə edir. Bəzi saytlar avtomatik oxunu bloklaya bilər; yalnız məhsul adı, ölçü, stok və valyutası uyğun açıq təklif göstərilir. Satıcının daxili çatdırılması, vergilər və digər əlavə xərclər daxil deyil. TRY məzənnəsi təyin edilməyibsə lirə təklifləri hesablanmır.</p></aside>
+      <aside class="ai-note"><b>Necə işləyir?</b><p>“Hamısını yoxla” və avtomatik izləmə pulsuz web axtarışından istifadə edir. “AI ilə axtar” OpenAI web axtarışını işə salır və API balansından istifadə edir. AI mənbələri ayrıca göstərilir; onların hamısında qiymət təsdiqlənməyə bilər. Bəzi saytlar avtomatik oxunu bloklaya bilər; yalnız məhsul adı, ölçü, stok və valyutası uyğun açıq təklif göstərilir. Satıcının daxili çatdırılması, vergilər və digər əlavə xərclər daxil deyil. TRY məzənnəsi təyin edilməyibsə lirə təklifləri hesablanmır.</p></aside>
     </main>
   </div>
   <nav class="mobile-bottom ai-mobile-bottom" aria-label="Sürətli menyu">

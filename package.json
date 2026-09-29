@@ -1,10 +1,10 @@
 {
   "name": "stockpilot",
-  "version": "46.0.0",
+  "version": "47.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/regression.mjs tests/frontend.mjs",
+    "test": "node --test tests/regression.mjs tests/frontend.mjs tests/openai.mjs",
     "test:browser": "node tests/browser-smoke.mjs",
     "deploy": "npx wrangler deploy",
     "test:layout": "node tests/layout.mjs"

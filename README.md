@@ -1,8 +1,8 @@
-# v44 bugfix yenilənməsi
-
-Əvvəl `V44-BUGFIX-REPORT.md` faylını oxuyun: düzəlişlər, test nəticəsi, məhdudiyyətlər və yeniləmə addımları oradadır. Frontend və Worker birlikdə yenilənməlidir. Test: `npm test`.
-
 # StockPilot — şəxsi stok, sifariş və açıq mağaza sistemi
+
+Versiya: 47.0.0. OpenAI quraşdırılması üçün `V47-OPENAI-SETUP.md` faylını oxuyun. Testlər: `npm test`.
+
+Paketdən köhnə dəyişiklik qeydləri, yoxlama ekran görüntüləri və istifadə edilməyən `cargo.js`, `order-success.js` silinib. Aktiv səhifələr, stillər, OpenAI inteqrasiyası və testlər saxlanılıb.
 
 Bu paket **static upload üçün deyil**. Fərdi hesabların, şifrələrin, sifarişlərin və statistikanın telefonla digər kompüterdə də eyni qalması üçün Cloudflare Worker + D1 database ilə deploy edilməlidir.
 

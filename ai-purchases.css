@@ -26,3 +26,10 @@
 @media(max-width:420px){.ai-summary{grid-template-columns:1fr 1fr}.ai-best{grid-template-columns:1fr}.ai-actions>*{flex:1}.ai-threshold{max-width:84px}.ai-toggle{flex-basis:100%}.ai-product-title{font-size:16px}}
 
 }
+
+/* V47: additive OpenAI controls; retain the existing four-column layout. */
+.ai-provider{margin:0 0 16px;padding:14px 16px;border:1px solid var(--ai-line);border-radius:14px;background:var(--ai-panel);min-width:0}
+.ai-provider b{color:var(--ai-lime);font-size:13px}.ai-provider p{margin:6px 0 0;color:var(--ai-muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.ai-research-action{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 16px 14px}.ai-research-action button{padding:10px 14px;border:1px solid var(--ai-lime);border-radius:10px;background:var(--ai-lime);color:#11160c;font-weight:750;min-height:42px}.ai-research-action button:disabled{opacity:.45;cursor:not-allowed}.ai-research-action small,.ai-research small{color:var(--ai-muted);font-size:11px}.ai-research ul{padding-left:18px;line-height:1.6}.ai-research a{color:var(--ai-lime);overflow-wrap:anywhere}.ai-research li+li{margin-top:8px}
+.app-main>.ai-provider{width:calc(100% - 64px);max-width:1440px;margin-left:auto;margin-right:auto}
+@media(max-width:760px){.app-main>.ai-provider{width:calc(100% - 32px)}}
