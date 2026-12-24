@@ -71,3 +71,9 @@ CREATE INDEX IF NOT EXISTS idx_security_rate_updated ON security_rate_limits(upd
 
 CREATE TABLE IF NOT EXISTS mutation_guard (id TEXT PRIMARY KEY,ok INTEGER NOT NULL CHECK(ok=1));
 CREATE TABLE IF NOT EXISTS checkout_keys (owner_user_id TEXT NOT NULL,request_key TEXT NOT NULL,order_id TEXT NOT NULL,body_hash TEXT NOT NULL,PRIMARY KEY(owner_user_id,request_key));
+
+CREATE TABLE IF NOT EXISTS ai_price_history(
+ owner_user_id TEXT NOT NULL, product_id TEXT NOT NULL, checked_at TEXT NOT NULL,
+ provider TEXT NOT NULL, total REAL, url TEXT, sources TEXT, status TEXT,
+ PRIMARY KEY(owner_user_id,product_id,checked_at,provider));
+CREATE TABLE IF NOT EXISTS catalog_images (image_key TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);

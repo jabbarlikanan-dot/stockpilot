@@ -65,7 +65,7 @@ function render() {
       <div class="product-media">${safeImg(product.image) ? `<img src="${esc(safeImg(product.image))}" alt="${esc(product.name)}" loading="lazy" decoding="async">` : '<div class="placeholder">Şəkil yoxdur</div>'}</div>
       <div class="product-meta"><small>${esc(product.category || "Digər")}</small><span class="product-number">${String(visible.indexOf(product)+1).padStart(2,"0")}</span></div>
       <h2>${esc(product.name)}</h2>
-      <footer><span class="price">${money(product.price)}</span><button data-add="${esc(product.id)}">Səbətə əlavə et <span aria-hidden="true">+</span></button></footer>
+      ${product.listing==="preorder"?"<small>Ön sifarişlə</small>":""}<footer><span class="price">${money(product.price)}</span><button data-add="${esc(product.id)}">Səbətə əlavə et <span aria-hidden="true">+</span></button></footer>
     </article>`).join("") || '<p class="cart-empty">Bu axtarışa uyğun məhsul tapılmadı.</p>')
     + (shown.length > visible.length ? `<button id="loadMore" class="load-more">Daha çox məhsul göstər (${shown.length - visible.length})</button>` : "");
 
@@ -253,7 +253,8 @@ $("checkout").onsubmit = async (event) => {
   body.preferredAt = `${date}T${time}:00`;
   const scheduleError=StockDomain.scheduleError(body.preferredAt);if(scheduleError){message.textContent=scheduleError;return;}
   if(body.delivery==="address"&&!deliveryQuote){message.textContent="Əvvəl çatdırılma qiymətinin hesablanmasını gözləyin.";return;}
-  body.cart = cart.map(({ id, quantity }) => ({ id, quantity }));
+  body.cart = cart.map(({ id, quantity, price }) => ({ id, quantity, price }));
+  body.expectedFee=body.delivery==='address'?deliveryQuote.fee:0;
   const submit = event.currentTarget.querySelector('button[type="submit"]');
   const encoded=JSON.stringify(body),storageKey=`checkout:${shop}`;
   let attempt;try{attempt=JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{}
@@ -263,7 +264,16 @@ $("checkout").onsubmit = async (event) => {
   try {
     const response = await fetch(`/api/store/${encodeURIComponent(shop)}/orders`, { method:"POST", headers:{"content-type":"application/json","idempotency-key":attempt.key}, body:encoded });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Sifariş göndərilmədi.");
+    if(!response.ok){
+      if(data.code==='REPRICE'){
+        for(const row of [...cart,...products])if(String(row.id)===String(data.id))row.price=data.price;
+        render();renderCart();
+      }
+      if(data.code==='FEE')await updateQuote();
+      if(data.code==='REMOVED')sessionStorage.removeItem(storageKey);
+      throw new Error(data.error||'Sifariş göndərilmədi.');
+    }
+    sessionStorage.removeItem(storageKey);
     location.assign(`order-success.html?shop=${encodeURIComponent(shop)}&id=${encodeURIComponent(data.orderId || "")}`);
   } catch (error) { message.textContent = error.message || "Xəta oldu. Yenidən cəhd edin."; }
   finally { checkoutBusy=false;submit.disabled = false; submit.textContent = "Sifarişi göndər"; }

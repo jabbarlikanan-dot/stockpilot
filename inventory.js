@@ -73,9 +73,9 @@ function render() {
   document.getElementById("inventory").innerHTML = shown.length ? shown.map(({ order, item, index }) => {
     const isLow = remaining(item) <= Number(item.minStock || 0);
     const image = safeImg(item.img || item.image || "");
-    const health = healthOf(item);
+    const health = healthOf(item), x=StockDomain.costing(item,state), net=StockDomain.realized(item,state);
     const healthLabel = health === "empty" ? "Stok bitib" : health === "critical" ? "Kritik stok" : health === "low" ? "Az qalıb" : "Sağlam stok";
-    return `<article class="card stock-card ${isLow ? "is-low" : ""} health-${health}"><div class="stock-photo">${image ? `<img src="${esc(image)}" alt="${esc(item.name || "Məhsul")}">` : "▦"}</div><div class="stock-copy"><span class="stock-health ${health}">${healthLabel}</span><small>${esc(order.name || "Sifariş")} · ${esc(item.category || "Digər")}</small><h3>${item.favorite ? "★ " : ""}${esc(item.name || "Adsız məhsul")}</h3><p>${isLow ? `⚠ Minimum hədd: ${Number(item.minStock || 0)} ədəd` : `Minimum hədd: ${Number(item.minStock || 0)} ədəd`}</p></div><div class="stock-actions"><div class="qty-stepper"><button data-minus="${esc(order.id)}:${index}" aria-label="Stoku azalt">−</button><b>${remaining(item)}</b><button data-plus="${esc(order.id)}:${index}" aria-label="Stoku artır">+</button></div><button class="secondary" data-sold="${esc(order.id)}:${index}" ${remaining(item)===0?'disabled':''}>Satış əlavə et</button></div></article>`;
+    return `<article class="card stock-card ${isLow ? "is-low" : ""} health-${health}"><div class="stock-photo">${image ? `<img src="${esc(image)}" alt="${esc(item.name || "Məhsul")}">` : "▦"}</div><div class="stock-copy"><span class="stock-health ${health}">${healthLabel}</span><small>${esc(order.name || "Sifariş")} · ${esc(item.category || "Digər")}</small><h3>${item.favorite ? "★ " : ""}${esc(item.name || "Adsız məhsul")}</h3><div class="stock-net">Maya / ədəd · ${money(x.unit)}<br>Xalis / ədəd · <b class="${x.unitProfit<0?'negative':''}">${item.sale?money(x.unitProfit):'—'}</b><br>Faktiki qazanc · ${money(net.profit)}</div><p>${isLow ? `⚠ Minimum hədd: ${Number(item.minStock || 0)} ədəd` : `Minimum hədd: ${Number(item.minStock || 0)} ədəd`}</p></div><div class="stock-actions"><div class="qty-stepper"><button data-minus="${esc(order.id)}:${index}" aria-label="Stoku azalt">−</button><b>${remaining(item)}</b><button data-plus="${esc(order.id)}:${index}" aria-label="Stoku artır">+</button></div><button class="secondary" data-sold="${esc(order.id)}:${index}" ${remaining(item)===0?'disabled':''}>Satış əlavə et</button></div></article>`;
   }).join("") : `<div class="card empty-state">${search || lowOnly ? "Filterə uyğun stok məhsulu yoxdur." : "Aktiv stokda məhsul yoxdur."}</div>`;
   document.querySelectorAll("[data-plus],[data-minus],[data-sold]").forEach((button) => {
     button.onclick = async () => {
@@ -87,11 +87,12 @@ function render() {
       const order = state.orders.find((entry) => entry.id === orderId);
       const item = order?.items?.[index];
       if (!item) return toast("Məhsul tapılmadı. Səhifəni yeniləyin.", "error");
-      if (button.dataset.plus) { const original=acquired(item);item.qty = remaining(item) + 1; item.acquiredQty = original + 1;item.sold=false; return persistAndRender(); }
+      if (button.dataset.plus) { const original=acquired(item);item.unitWeightG=StockDomain.unitWeight(item);item.soldQty=sold(item);item.qty = remaining(item) + 1; item.acquiredQty = original + 1;item.sold=false; return persistAndRender(); }
       if (button.dataset.minus) {
         if (remaining(item) <= 1) return toast("Son məhsulu azaltmaq əvəzinə satış kimi qeyd edin.", "info");
         item.qty = remaining(item) - 1; return persistAndRender();
       }
+      if(!+item.sale)return toast("Əvvəl satış qiyməti yazın.","error");
       const count = await askSaleCount(item);
       if (count == null) return;
       if (!Number.isInteger(Number(count)) || Number(count) <= 0 || Number(count) > remaining(item)) return toast(`1–${remaining(item)} arası say daxil edin.`, "error");

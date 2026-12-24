@@ -10,15 +10,9 @@ async function logout() {
 function format(amount) {
   return `${Number(amount || 0).toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₼`;
 }
-function sameDay(a, b) {
-  return a.toDateString() === b.toDateString();
-}
-function startOfWeek(date) {
-  const item = new Date(date);
-  item.setHours(0, 0, 0, 0);
-  item.setDate(item.getDate() - ((item.getDay() + 6) % 7));
-  return item;
-}
+function localClock(ms) {return new Date(ms+4*3600000);}
+function sameDay(a,b){return a.toISOString().slice(0,10)===b.toISOString().slice(0,10);}
+function startOfWeek(d){const t=new Date(d);t.setUTCHours(0,0,0,0);t.setUTCDate(t.getUTCDate()-(t.getUTCDay()+6)%7);return t;}
 function paintUser() {
   const full = esc(`${me.firstName || ""} ${me.lastName || ""}`.trim());
   const avatar = me.photo
@@ -42,7 +36,7 @@ function profitValue(item) {
 }
 function drawStats(state) {
   reportState=state;
-  const now = new Date(),
+  const now = localClock(Date.now()),
     weekStart = startOfWeek(now),
     items = (state.orders || [])
       .flatMap((order) => (order.items || []).flatMap((item) => {
@@ -61,24 +55,24 @@ function drawStats(state) {
         })),
       );
   const inPeriod = (test) =>
-    items.filter((item) => item.soldAt && test(new Date(item.soldAt)));
+    items.filter((item) => item.soldAt && Number.isFinite(Date.parse(item.soldAt)) && test(localClock(Date.parse(item.soldAt))));
   const today = inPeriod((date) => sameDay(date, now)),
     week = inPeriod((date) => date >= weekStart && date <= now),
     month = inPeriod(
       (date) =>
-        date.getMonth() === now.getMonth() &&
-        date.getFullYear() === now.getFullYear(),
+        date.getUTCMonth() === now.getUTCMonth() &&
+        date.getUTCFullYear() === now.getUTCFullYear(),
     ),
-    year = inPeriod((date) => date.getFullYear() === now.getFullYear());
+    year = inPeriod((date) => date.getUTCFullYear() === now.getUTCFullYear());
   const sum = (list, getter = soldValue) =>
     list.reduce((total, item) => total + getter(item), 0);
   const stats = document.getElementById("stats");
   if (stats)
-    stats.innerHTML = `<div class="card"><span>Bu gün satış</span><b>${format(sum(today))}</b></div><div class="card"><span>Bu həftə satış</span><b>${format(sum(week))}</b></div><div class="card"><span>Bu ay qazanc</span><b>${format(sum(month, profitValue))}</b></div><div class="card"><span>Bu il satılan məhsul</span><b>${year.reduce((n, item) => n + (+item.qty || 0), 0)}</b></div>`;
+    stats.innerHTML = `<div class="card"><span>Bu gün satış</span><b>${format(sum(today))}</b></div><div class="card"><span>Bu həftə satış</span><b>${format(sum(week))}</b></div><div class="card"><span>Bu ay xalis qazanc</span><b>${format(sum(month, profitValue))}</b></div><div class="card"><span>Bu il satılan məhsul</span><b>${year.reduce((n, item) => n + (+item.qty || 0), 0)}</b></div>`;
   const names = ["B.e", "Ç.a", "Ç.", "C.a", "C.", "Ş.", "B."];
   const bars = names.map((day, index) => ({
     day,
-    value: sum(week.filter(item=>(new Date(item.soldAt).getDay()+6)%7===index)),
+    value: sum(week.filter(item=>(localClock(Date.parse(item.soldAt)).getUTCDay()+6)%7===index)),
   }));
   const largest = Math.max(1, ...bars.map((bar) => bar.value));
   const chart = document.getElementById("chart");

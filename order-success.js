@@ -9,4 +9,8 @@ trackUrl.searchParams.set("id", validOrderId);
 document.getElementById("returnStore").href = `store.html?shop=${encodeURIComponent(validShop)}`;
 document.getElementById("trackOrder").href = trackUrl.href;
 document.getElementById("orderRef").textContent = validOrderId ? `#${validOrderId.slice(0, 8).toUpperCase()}` : "—";
-if (validOrderId && validShop) document.getElementById("trackingQr").src = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=10&data=${encodeURIComponent(trackUrl.href)}`;
+const qrImage=document.getElementById('trackingQr');
+try {
+  if(validOrderId && validShop)qrImage.src=window.makeTrackingQr(trackUrl.href);
+  else qrImage.hidden=true;
+} catch {qrImage.hidden=true;}

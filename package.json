@@ -1,15 +1,14 @@
 {
   "name": "stockpilot",
-  "version": "47.0.0",
+  "version": "2.0.2",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/regression.mjs tests/frontend.mjs tests/openai.mjs",
-    "test:browser": "node tests/browser-smoke.mjs",
-    "deploy": "npx wrangler deploy",
-    "test:layout": "node tests/layout.mjs"
+    "test": "node --test tests/*.mjs",
+    "deploy": "npx wrangler deploy"
   },
   "engines": {
     "node": ">=22.13.0"
-  }
+  },
+  "displayVersion": "2.02"
 }

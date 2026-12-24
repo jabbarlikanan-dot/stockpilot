@@ -6,6 +6,18 @@
   const setup=()=>{
     const nav=document.querySelector('.app-nav');
     if(nav){
+      const first=nav.querySelector('#personalOrdersPanel,a[href="dashboard.html"]');
+      const mode=new URLSearchParams(location.search).get('view');
+      const extras=[['cash','Kassa','M2 4h3l3 12h11l3-9H6 M10 20h.1 M18 20h.1'],['history','Tarixçə','M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2']];
+      if(first){
+        let prev=first;
+        for(const [key,label,d] of extras){
+          const a=document.createElement('a');a.href='dashboard.html?view='+key;a.title=label;
+          a.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg><span class="nav-label">${label}</span>`;
+          prev.after(a);prev=a;
+          if(path==='dashboard'&&mode===key){first.classList.remove('active');first.removeAttribute('aria-current');a.classList.add('active');a.setAttribute('aria-current','page');}
+        }
+      }
       nav.querySelectorAll('.nav-section-label').forEach(el=>el.remove());
       const entries=Array.from(nav.children).filter(el=>el.matches('a,button'));
       for(const [key,title] of [['dashboard','İş sahəsi'],['inventory','Məhsullar'],['profile','Hesab']]){

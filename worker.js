@@ -12,7 +12,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' https://unpkg.com https://cdn.sheetjs.com",
   "style-src 'self' 'unsafe-inline' https://unpkg.com",
-  "img-src 'self' data: blob: https://unpkg.com https://*.tile.openstreetmap.org https://api.qrserver.com",
+  "img-src 'self' data: blob: https://unpkg.com https://*.tile.openstreetmap.org",
   "connect-src 'self' https://router.project-osrm.org",
   "font-src 'self' data:",
   "object-src 'none'",
@@ -48,7 +48,7 @@ const constantTimeEqual = (a, b) => {
   for (let i = 0; i < n; i++) diff |= (aa[i] || 0) ^ (bb[i] || 0);
   return diff === 0;
 };
-const APP_VERSION = '47.0.0';
+const APP_VERSION = '2.02';
 const PASSWORD_ITERATIONS = 210000;
 const LEGACY_PASSWORD_ITERATIONS = 100000;
 const PIN_HASH_VERSION = 'v3';
@@ -295,6 +295,7 @@ async function ensureOperations(e) {
   if(!operationsReady) operationsReady=(async()=>{
     await ensureAuthSchema(e);
     await e.DB.prepare("CREATE TABLE IF NOT EXISTS customer_orders (id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES users(id),order_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'new',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await e.DB.prepare("CREATE TABLE IF NOT EXISTS catalog_images (image_key TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
     await e.DB.prepare("CREATE TABLE IF NOT EXISTS mutation_guard (id TEXT PRIMARY KEY, ok INTEGER NOT NULL CHECK(ok=1))").run();
     await e.DB.prepare("CREATE TABLE IF NOT EXISTS checkout_keys (owner_user_id TEXT NOT NULL,request_key TEXT NOT NULL,order_id TEXT NOT NULL,body_hash TEXT NOT NULL,PRIMARY KEY(owner_user_id,request_key))").run();
   })().catch(error=>{operationsReady=null;throw error;});
@@ -329,9 +330,10 @@ const validateState = (state) => {
       const id=String(item.id||`${order.id}:${index}`);
       if(itemIds.has(id)) return 'Məhsul ID təkrarlanır.';
       itemIds.add(id);
-      for(const key of ['qty','acquiredQty','soldQty','minStock','price','sale','weight']) {
+      for(const key of ['qty','acquiredQty','soldQty','minStock','price','sale','weight','unitWeightG','extraAzn']) {
         if(item[key]!==undefined && (!Number.isFinite(Number(item[key])) || Number(item[key])<0)) return 'Məhsul dəyəri mənfi və ya düzgün olmayan ədəddir.';
       }
+      if(item.listing!=null&&!['active','preorder','draft','unavailable','hidden'].includes(item.listing))return 'Mağaza statusu düzgün deyil.';
       if(!Number.isInteger(Number(item.qty))) return 'Məhsul sayı tam ədəd olmalıdır.';
     }
     if (order.items.length > 5000) return "Bir sifarişdə məhsul sayı limitdən çoxdur.";
@@ -364,7 +366,7 @@ const productList = (state, reserved = {}) =>
         image: safeImageValue(item.img || item.image || ""),
         orderId: order.id,
         index,
-        sold: Boolean(item.sold),
+        sold: Boolean(item.sold), listing:D.listing(item),
       };
     }),
   );
@@ -585,6 +587,10 @@ function ensureAiPurchaseSchema(e) {
         raw_price REAL NOT NULL DEFAULT 0,
         found_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       )`).run();
+      await e.DB.prepare(`CREATE TABLE IF NOT EXISTS ai_price_history(
+ owner_user_id TEXT NOT NULL, product_id TEXT NOT NULL, checked_at TEXT NOT NULL,
+ provider TEXT NOT NULL, total REAL, url TEXT, sources TEXT, status TEXT,
+ PRIMARY KEY(owner_user_id,product_id,checked_at,provider))`).run();
       const cols=await tableColumns(e,'ai_price_watch');
       for(const [name,type] of [['scan_status',"TEXT NOT NULL DEFAULT 'unscanned'"],['scan_error',"TEXT NOT NULL DEFAULT ''"],['scan_provider',"TEXT NOT NULL DEFAULT 'free'"],['search_sources',"TEXT NOT NULL DEFAULT '[]'"]])if(!cols.has(name)){
         try {await e.DB.prepare(`ALTER TABLE ai_price_watch ADD COLUMN ${name} ${type}`).run();}catch(error){if(!(await tableColumns(e,'ai_price_watch')).has(name))throw error;}
@@ -619,26 +625,29 @@ async function syncAiWatches(e, ownerId) {
   await ensureAiPurchaseSchema(e);
   const state = await readState(e, ownerId);
   const products = productList(state);
+  const updates=[],ordersById=new Map(state.orders.map(o=>[String(o.id),o]));
   for (const product of products) {
-    const ownerOrder = (state.orders||[]).find((o) => String(o.id) === String(product.orderId));
+    const ownerOrder = ordersById.get(String(product.orderId));
     const item = ownerOrder?.items?.[product.index] || {};
     const productId = String(product.id);
     const countryKey = String(item.country || 'america');
-    const weight = D.acquired(item)>0?(Number(item.weight)||0)/D.acquired(item):0;
+    const weight = D.unitWeight(item);
     const current = aiCurrentUnitCost(item, state);
-    await e.DB.prepare(`INSERT INTO ai_price_watch(owner_user_id,product_id,product_name,country_key,weight_grams,current_total_azn)
+    updates.push(e.DB.prepare(`INSERT INTO ai_price_watch(owner_user_id,product_id,product_name,country_key,weight_grams,current_total_azn)
       VALUES(?,?,?,?,?,?) ON CONFLICT(owner_user_id,product_id) DO UPDATE SET
       scan_status=CASE WHEN product_name<>excluded.product_name OR country_key<>excluded.country_key OR weight_grams<>excluded.weight_grams OR current_total_azn<>excluded.current_total_azn THEN 'unscanned' ELSE scan_status END,
       best_total_azn=CASE WHEN product_name<>excluded.product_name OR country_key<>excluded.country_key OR weight_grams<>excluded.weight_grams OR current_total_azn<>excluded.current_total_azn THEN NULL ELSE best_total_azn END,
       last_scan_at=CASE WHEN product_name<>excluded.product_name OR country_key<>excluded.country_key OR weight_grams<>excluded.weight_grams OR current_total_azn<>excluded.current_total_azn THEN NULL ELSE last_scan_at END,
       product_name=excluded.product_name,country_key=excluded.country_key,weight_grams=excluded.weight_grams,current_total_azn=excluded.current_total_azn`)
-      .bind(ownerId, productId, String(product.name||'Məhsul').slice(0,220), countryKey, weight, current).run();
+      .bind(ownerId, productId, String(product.name||'Məhsul').slice(0,220), countryKey, weight, current));
   }
+  for(let n=0;n<updates.length;n+=40)await e.DB.batch(updates.slice(n,n+40));
   await e.DB.prepare("DELETE FROM ai_price_offers WHERE owner_user_id=? AND product_id IN (SELECT product_id FROM ai_price_watch WHERE owner_user_id=? AND scan_status='unscanned')").bind(ownerId,ownerId).run();
   const live=new Set(products.map(p=>String(p.id)));
   const existing=await e.DB.prepare('SELECT product_id FROM ai_price_watch WHERE owner_user_id=?').bind(ownerId).all();
   for(const row of existing.results||[]) if(!live.has(row.product_id)) await e.DB.batch([
     e.DB.prepare('DELETE FROM ai_price_offers WHERE owner_user_id=? AND product_id=?').bind(ownerId,row.product_id),
+    e.DB.prepare('DELETE FROM ai_price_history WHERE owner_user_id=? AND product_id=?').bind(ownerId,row.product_id),
     e.DB.prepare('DELETE FROM ai_price_watch WHERE owner_user_id=? AND product_id=?').bind(ownerId,row.product_id)
   ]);
   return state;
@@ -916,6 +925,9 @@ async function scanAiProduct(e, ownerId, productId, {notify=true,sync=true,provi
   const statements=[e.DB.prepare('DELETE FROM ai_price_offers WHERE owner_user_id=? AND product_id=?').bind(ownerId,productId)];
   for(const o of offers.slice(0,5))statements.push(e.DB.prepare('INSERT INTO ai_price_offers(id,owner_user_id,product_id,title,url,source,product_price_azn,shipping_azn,total_azn,currency,raw_price) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),ownerId,productId,o.title,o.url,o.source,o.productPriceAzn,o.shippingAzn,o.totalAzn,o.currency,o.rawPrice));
   statements.push(e.DB.prepare(`UPDATE ai_price_watch SET last_scan_at=?,best_total_azn=?,best_product_azn=?,best_shipping_azn=?,best_title=?,best_url=?,best_source=?,scan_status=?,scan_error=?,scan_provider=?,search_sources=?,updated_at=CURRENT_TIMESTAMP WHERE owner_user_id=? AND product_id=?`).bind(now,best?.totalAzn??null,best?.productPriceAzn??null,best?.shippingAzn??null,best?.title??null,best?.url??null,best?.source??null,status,error,provider,JSON.stringify(provider==='openai'?results:[]),ownerId,productId));
+  statements.push(e.DB.prepare('INSERT OR REPLACE INTO ai_price_history(owner_user_id,product_id,checked_at,provider,total,url,sources,status) VALUES(?,?,?,?,?,?,?,?)')
+    .bind(ownerId,productId,now,provider,best?.totalAzn??null,best?.url??null,JSON.stringify(provider==='openai'?results:[]),status));
+  statements.push(e.DB.prepare("DELETE FROM ai_price_history WHERE owner_user_id=? AND product_id=? AND checked_at<datetime('now','-90 days')").bind(ownerId,productId));
   await e.DB.batch(statements);
   const oldBest=Number(watch.best_total_azn)||0,current=Number(watch.current_total_azn)||0;
   const threshold=Number.isFinite(Number(watch.threshold_pct))?Number(watch.threshold_pct):8;
@@ -927,9 +939,23 @@ async function aiPurchasePayload(e,ownerId){
   const state=await syncAiWatches(e,ownerId);
   const rows=await e.DB.prepare('SELECT * FROM ai_price_watch WHERE owner_user_id=? ORDER BY product_id ASC').bind(ownerId).all();
   const watches=[];
+  const byProduct=new Map(),history=new Map();
+  const offerList=await e.DB.prepare('SELECT * FROM ai_price_offers WHERE owner_user_id=? ORDER BY total_azn ASC').bind(ownerId).all();
+  for(const row of offerList.results||[]){
+    if(!byProduct.has(row.product_id))byProduct.set(row.product_id,[]);
+    byProduct.get(row.product_id).push(row);
+  }
+  const past=await e.DB.prepare(`SELECT * FROM (
+    SELECT *,ROW_NUMBER() OVER(PARTITION BY product_id,provider ORDER BY checked_at DESC) AS n
+    FROM ai_price_history WHERE owner_user_id=? AND checked_at>=datetime('now','-90 days'))
+    WHERE n<=5 ORDER BY checked_at DESC`).bind(ownerId).all();
+  for(const h of past.results||[]){
+    if(!history.has(h.product_id))history.set(h.product_id,[]);
+    history.get(h.product_id).push({at:h.checked_at,provider:h.provider,total:h.total,url:h.url,sources:storedAiSources(h.sources)});
+  }
   for(const w of rows.results||[]){
-    const offerRows=await e.DB.prepare('SELECT title,url,source,product_price_azn,shipping_azn,total_azn,currency,raw_price,found_at FROM ai_price_offers WHERE owner_user_id=? AND product_id=? ORDER BY total_azn ASC LIMIT 5').bind(ownerId,w.product_id).all();
-    watches.push({ productId:w.product_id,productName:w.product_name,countryKey:w.country_key,weightGrams:Number(w.weight_grams)||0,currentTotalAzn:Number(w.current_total_azn)||0,enabled:Boolean(w.enabled),thresholdPct:Number(w.threshold_pct)||0,scanStatus:w.scan_status,scanError:w.scan_error,scanProvider:w.scan_provider,searchSources:w.scan_status==='unscanned'?[]:storedAiSources(w.search_sources),lastScanAt:w.last_scan_at,bestTotalAzn:Number(w.best_total_azn)||0,bestProductAzn:Number(w.best_product_azn)||0,bestShippingAzn:Number(w.best_shipping_azn)||0,bestTitle:w.best_title||'',bestUrl:w.best_url||'',bestSource:w.best_source||'',offers:(offerRows.results||[]).map(o=>({title:o.title,url:o.url,source:o.source,productPriceAzn:Number(o.product_price_azn),shippingAzn:Number(o.shipping_azn),totalAzn:Number(o.total_azn),currency:o.currency,rawPrice:Number(o.raw_price),foundAt:o.found_at})) });
+    const offerRows={results:(byProduct.get(w.product_id)||[]).slice(0,5)};
+    watches.push({ history:history.get(w.product_id)||[],productId:w.product_id,productName:w.product_name,countryKey:w.country_key,weightGrams:Number(w.weight_grams)||0,currentTotalAzn:Number(w.current_total_azn)||0,enabled:Boolean(w.enabled),thresholdPct:Number(w.threshold_pct)||0,scanStatus:w.scan_status,scanError:w.scan_error,scanProvider:w.scan_provider,searchSources:w.scan_status==='unscanned'?[]:storedAiSources(w.search_sources),lastScanAt:w.last_scan_at,bestTotalAzn:Number(w.best_total_azn)||0,bestProductAzn:Number(w.best_product_azn)||0,bestShippingAzn:Number(w.best_shipping_azn)||0,bestTitle:w.best_title||'',bestUrl:w.best_url||'',bestSource:w.best_source||'',offers:(offerRows.results||[]).map(o=>({title:o.title,url:o.url,source:o.source,productPriceAzn:Number(o.product_price_azn),shippingAzn:Number(o.shipping_azn),totalAzn:Number(o.total_azn),currency:o.currency,rawPrice:Number(o.raw_price),foundAt:o.found_at})) });
   }
   return { watches, countries:state.countries||defaultAiCountries,openai:openAiConfig(e) };
 }
@@ -1041,10 +1067,16 @@ export default {
     if (p.startsWith("/api/") && !validRequestOrigin(r)) return fail("Sorğunun mənbəyi qəbul edilmir.", 403);
     if (p.startsWith("/api/") && p !== "/api/version") await ensureOperations(e);
     if (p.startsWith("/api/images/")) {
-      if (!e.IMAGES) return new Response("Not found", { status: 404 });
+
       let key;
       try { key = decodeURIComponent(p.slice(12)); } catch { return new Response("Not found", { status: 404 }); }
       if (!key || key.length > 500 || key.includes("..")) return new Response("Not found", { status: 404 });
+      if(key.startsWith('db/')){
+        const data=await e.DB.prepare('SELECT mime,bytes FROM catalog_images WHERE image_key=?').bind(key).first();
+        if(!data)return new Response('Not found',{status:404});
+        return new Response(new Uint8Array(data.bytes),{headers:{'content-type':data.mime,'cache-control':'public, max-age=86400','x-content-type-options':'nosniff'}});
+      }
+      if(!e.IMAGES)return new Response('Not found',{status:404});
       const o = await e.IMAGES.get(key);
       if (!o) return new Response("Not found", { status: 404 });
       const type = String(o.httpMetadata?.contentType || "").toLowerCase();
@@ -1089,6 +1121,10 @@ export default {
           if (e.IMAGES) {
             key = `profiles/${id}/${crypto.randomUUID()}`;
             await e.IMAGES.put(key, file.stream(), { httpMetadata: { contentType: type } });
+          } else {
+            if(file.size>1000000)return fail('Profil şəklini 1 MB-dan kiçik seçin.',413);
+            key='db/'+crypto.randomUUID();
+            await e.DB.prepare('INSERT INTO catalog_images(image_key,mime,bytes) VALUES(?,?,?)').bind(key,type,new Uint8Array(await file.arrayBuffer())).run();
           }
         }
 
@@ -1111,7 +1147,7 @@ export default {
           return fail("Hesab database-ə yazılmadı. Worker Logs-da request ID ilə yoxlayın.", 500, { code: 'REGISTER_DB_ERROR', requestId });
         }
         await authRateClear(e, rate).catch(() => {});
-        const user = { id, username, first_name: first, last_name: last, photo_key: key };
+        const user = { id, username, first_name: first, last_name: last, photo_key: key, password_hash: passwordHash };
         const token = await issue(user, e.AUTH_SECRET);
         return json({ user: pub(user) }, 201, { "set-cookie": sessionCookie(token) });
       } catch (error) {
@@ -1208,7 +1244,7 @@ export default {
       const reserved = await reservedStock(e, owner.id);
       // Kataloq tam görünür; aktiv müştəri sifarişlərində rezerv olunan say mövcud stokdan çıxılır.
       const storeSettings = await readStoreSettings(e, owner.id);
-      const publicProducts = productList(state, reserved).map(({ quantity, sold, orderId, index, ...product }) => product);
+      const publicProducts = productList(state, reserved).filter(p=>p.listing==="preorder"||(p.listing==="active"&&p.quantity>0)).map(({ quantity, sold, orderId, index, ...product }) => product);
       return json({ shop: { username: owner.username, name: `${owner.first_name} ${owner.last_name}`, originLabel: storeSettings.originLabel }, products: publicProducts });
     }
     const storeQuoteMatch = p.match(/^\/api\/store\/([\w.-]{3,30})\/delivery-quote$/);
@@ -1264,14 +1300,17 @@ export default {
       if(!/^[a-zA-Z0-9-]{16,80}$/.test(requestKey))return fail('Sifariş açarı yoxdur. Səhifəni yeniləyin.');
       const bodyHash=await stateVersion(JSON.stringify(body));
       const existing=await e.DB.prepare('SELECT order_id,body_hash FROM checkout_keys WHERE owner_user_id=? AND request_key=?').bind(owner.id,requestKey).first();
+      if(existing && !await e.DB.prepare("SELECT id FROM customer_orders WHERE id=? AND owner_user_id=?").bind(existing.order_id,owner.id).first())
+        return fail('Əvvəlki sifariş silinib. Yenidən təsdiqləyin.',409,{code:'REMOVED'});
       if(existing) return existing.body_hash===bodyHash?json({ok:true,orderId:existing.order_id}):fail('Sifariş açarı başqa məzmuna aiddir.',409);
       const name = String(body.name || "").trim().slice(0, 100);
       const phone = String(body.phone || "").trim().slice(0, 30);
       const phoneDigits = phone.replace(/\D/g, '');
       if (!name || phoneDigits.length < 7 || phoneDigits.length > 15 || !Array.isArray(body.cart) || !body.cart.length) return fail("Ad, telefon və məhsullar tələb olunur.");
       if (body.cart.length > 100) return fail("Bir sifarişdə maksimum 100 fərqli məhsul ola bilər.");
-      const checkoutState=await readState(e,owner.id);
-      const products = productList(checkoutState);
+      const snapshot=await stateSnapshot(e,owner.id), checkoutState=snapshot.state;
+      const reserved=await reservedStock(e,owner.id);
+      const products = productList(checkoutState,reserved);
       const cart = [];
       const seen = new Map();
       for (const line of body.cart) {
@@ -1285,6 +1324,10 @@ export default {
       for (const [id, quantity] of seen) {
         const product = products.find((x) => String(x.id) === id);
         if (!product) return fail("Məhsul tapılmadı.", 404);
+        if(product.listing!=='preorder' && (product.listing!=='active'||quantity>product.quantity))
+          return fail(product.name+' üçün seçilmiş say mövcud deyil. Səbəti yeniləyin.',409,{code:'STOCK'});
+        if(body.cart.some(line=>String(line.id)===id && line.price!==product.price))
+          return fail('Qiymət dəyişib. Yenilənmiş məbləği yoxlayıb yenidən təsdiqləyin.',409,{code:'REPRICE',id,price:product.price});
         const source=checkoutState.orders.find(o=>String(o.id)===String(product.orderId))?.items?.[product.index];
         cart.push({ ...product, price: Math.max(0, Number(product.price) || 0), quantity, unitCostAzn:D.unitCost(source,checkoutState) });
       }
@@ -1304,20 +1347,51 @@ export default {
         const quote = await calculateDeliveryQuote(e, owner.id, deliveryLat, deliveryLng, preferredAt);
         deliveryFee = quote.fee; deliveryDistanceKm = quote.distanceKm; deliveryPeriodLabel = quote.periodLabel;
       }
+      if(delivery==='address'&&body.expectedFee!==deliveryFee)
+        return fail('Çatdırılma tarifi dəyişib. Məbləği yenidən yoxlayın.',409,{code:'FEE'});
       const subtotal = cart.reduce((s, x) => s + x.price * x.quantity, 0);
       const order = { id: crypto.randomUUID(), customer: { name, phone, note: String(body.note || "").trim().slice(0, 500), delivery, metro: String(body.metro || "").trim().slice(0, 120), address: String(body.address || "").trim().slice(0, 300), payment, preferredAt, deliveryLat, deliveryLng }, cart, subtotal, deliveryFee, deliveryDistanceKm, deliveryPeriodLabel, total: D.round(subtotal + deliveryFee), createdAt: new Date().toISOString() };
+      // Recheck the catalogue and all active reservations in the same transaction as checkout.
+      const guard=crypto.randomUUID();
       try { await e.DB.batch([
+        e.DB.prepare(`INSERT INTO mutation_guard(id,ok) VALUES(?,CASE WHEN
+          EXISTS(SELECT 1 FROM user_state WHERE user_id=? AND state_json=?)
+          AND NOT EXISTS(SELECT 1 FROM json_each(?) wanted
+            WHERE json_extract(wanted.value,'$.listing')='active' AND
+            json_extract(wanted.value,'$.quantity')+COALESCE((
+              SELECT SUM(json_extract(line.value,'$.quantity'))
+              FROM customer_orders co, json_each(co.order_json,'$.cart') line
+              WHERE co.owner_user_id=? AND co.status NOT IN ('delivered','cancelled')
+              AND CAST(json_extract(line.value,'$.id') AS TEXT)=CAST(json_extract(wanted.value,'$.id') AS TEXT)
+            ),0)>json_extract(wanted.value,'$.physical'))
+          THEN 1 ELSE 0 END)`).bind(guard,owner.id,snapshot.raw,JSON.stringify(cart.map(({id,listing,quantity})=>({id,listing,quantity,physical:products.find(p=>String(p.id)===String(id)).quantity+(reserved[id]||0)}))),owner.id),
+        e.DB.prepare('DELETE FROM mutation_guard WHERE id=?').bind(guard),
         e.DB.prepare('INSERT INTO checkout_keys(owner_user_id,request_key,order_id,body_hash) VALUES(?,?,?,?)').bind(owner.id,requestKey,order.id,bodyHash),
         e.DB.prepare('INSERT INTO customer_orders(id,owner_user_id,order_json,status) VALUES(?,?,?,?)').bind(order.id,owner.id,JSON.stringify(order),'new')
       ]); } catch(error) {
         const duplicate=await e.DB.prepare('SELECT order_id,body_hash FROM checkout_keys WHERE owner_user_id=? AND request_key=?').bind(owner.id,requestKey).first();
         if(duplicate?.body_hash===bodyHash)return json({ok:true,orderId:duplicate.order_id});
+        if(/CHECK constraint|mutation_guard/i.test(String(error)))return fail('Stok dəyişib. Səbəti yeniləyin.',409,{code:'STOCK'});
         throw error;
       }
       await notification(e,owner.id,'customer-order','Yeni müştəri sifarişi',`${name} · ${order.total.toFixed(2)} ₼`,{orderId:order.id}).catch(error=>console.warn('notification failed',String(error?.message)));
       return json({ ok: true, orderId: order.id }, 201);
     }
     const user = await who(r, e);
+    if(p==='/api/product-image' && r.method==='POST'){
+      if(!user)return fail('Giriş tələb olunur.',401);
+      const limit=await checkRateLimit(r,e,'image',{limit:120,windowSec:600,subject:user.id});
+      if(!limit.allowed)return rateLimited(limit);
+      const mime=r.headers.get('content-type');
+      if(!['image/webp','image/png','image/jpeg'].includes(mime))return fail('Şəkil formatı düzgün deyil.');
+      if(Number(r.headers.get('content-length'))>250000)return fail('Şəkil çox böyükdür.',413);
+      const bytes=new Uint8Array(await r.arrayBuffer());
+      if(!bytes.length||bytes.length>250000)return fail('Şəkil ölçüsü düzgün deyil.',413);
+      const key=(e.IMAGES?'products/':'db/')+crypto.randomUUID();
+      if(e.IMAGES)await e.IMAGES.put(key,bytes,{httpMetadata:{contentType:mime}});
+      else await e.DB.prepare('INSERT INTO catalog_images(image_key,mime,bytes) VALUES(?,?,?)').bind(key,mime,bytes).run();
+      return json({url:'/api/images/'+key},201);
+    }
     if (p === "/api/ai-purchases" && r.method === "GET") {
       if (!user) return fail("Giriş tələb olunur.", 401);
       return json(await aiPurchasePayload(e,user.id));
@@ -1462,15 +1536,20 @@ export default {
         let body;
         try { body = await safeJson(r, 8_500_000); } catch (error) { return fail(error.message === 'PAYLOAD_TOO_LARGE' ? "Məlumat ölçüsü çox böyükdür." : "JSON düzgün deyil.", error.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400); }
         const state = body?.state;
-        if(state&&typeof state==='object')delete state.customerOrders;
-        const validationError = validateState(state);
-        if (validationError) return fail(validationError);
+        if(!state||typeof state!=='object'||Array.isArray(state))return fail('Məlumat formatı düzgün deyil.');
+
         const snapshot=await stateSnapshot(e,user.id);
         if(body.version!==snapshot.version) return fail('Məlumat başqa səhifədə dəyişib. Səhifəni yeniləyin; yerli dəyişikliklər saxlanmadı.',409,{code:'STATE_CONFLICT'});
         // Customer sales are server-owned; stale/modified clients cannot rewrite the ledger.
         state.customerSales=snapshot.state.customerSales||[];
         delete state.customerOrders;
+        const validationError=validateState(state);
+        if(validationError)return fail(validationError);
         D.normalize(state);
+        const live=new Map(state.orders.flatMap(o=>o.items.map(i=>[String(i.id),i])));
+        for(const id of Object.keys(await reservedStock(e,user.id))){
+          if(!live.has(id) && snapshot.state.orders.some(o=>o.items.some(i=>String(i.id)===id)))return fail('Aktiv sifarişdə olan məhsulu silmək olmaz.',409);
+        }
         const raw=JSON.stringify(state);
         let result;
         if(snapshot.raw===null) result=await e.DB.prepare('INSERT OR IGNORE INTO user_state(user_id,state_json) VALUES(?,?)').bind(user.id,raw).run();
@@ -1558,6 +1637,7 @@ export default {
       if(body.customer) {
         if(!['metro','address'].includes(order.customer.delivery)||!['cash','card'].includes(order.customer.payment))return fail('Çatdırılma və ödəniş üsulu düzgün deyil.');
         const previous=JSON.parse(row.order_json).customer;
+        if(previous.delivery==='address'&&order.customer.address!==previous.address)return fail('Yeni ünvan üçün xəritədə konumu yenidən seçərək yeni sifariş yaradın.',409);
         if(order.customer.delivery!==previous.delivery) return fail('Çatdırılma üsulunun dəyişməsi yeni qiymət və konum tələb edir. Yeni sifariş yaradın.',409);
         if(order.customer.preferredAt!==previous.preferredAt) {
           const error=D.scheduleError(order.customer.preferredAt);if(error)return fail(error);
@@ -1583,6 +1663,7 @@ export default {
               if (!deliveredQty) continue;
               item.acquiredQty = Number(item.acquiredQty ?? item.qty) || 0;
               const cost=Number.isFinite(Number(line.unitCostAzn))?Number(line.unitCostAzn):D.unitCost(item,state);
+              if(line.listing==='active'&&deliveredQty>D.remaining(item))return fail('Fiziki stok kifayət etmir. Əvvəlcə stoku yeniləyin.',409);
               item.qty = Math.max(0, D.remaining(item) - deliveredQty);
               state.customerSales.push({
                 id: crypto.randomUUID(), customerOrderId: customerMatch[1], orderId: ownerOrder.id,

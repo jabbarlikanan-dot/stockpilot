@@ -92,36 +92,13 @@ const save = (now=false) => {
 window.flushStock=async()=>{if(saveTimer){clearTimeout(saveTimer);saveTimer=null;await save(true);}await window.StockState.flush();};
 const active = () => state.orders.find((o) => o.id === state.active);
 const country = (k) => state.countries[k] || state.countries.america;
-const shipping = (g, k) => {
-  g = +g || 0;
-  const a = country(k).tariffs;
-  return !g
-    ? 0
-    : g <= 100
-      ? a[0]
-      : g <= 250
-        ? a[1]
-        : g <= 500
-          ? a[2]
-          : Math.ceil(g / 1000) * a[3];
-};
-const range = (g) =>
-  g <= 100
-    ? "0–100 qr"
-    : g <= 250
-      ? "101–250 qr"
-      : g <= 500
-        ? "251–500 qr"
-        : g <= 1000
-          ? "501 qr–1 kq"
-          : `${Math.ceil(g / 1000)} kq`;
 const dateTime = (v) =>
   v
     ? new Intl.DateTimeFormat("az-AZ", {
-        dateStyle: "short",
+        timeZone:"Asia/Baku",dateStyle: "short",
         timeStyle: "short",
         hour12: false,
-      }).format(new Date(v))
+      }).format(new Date(/^\d{4}-\d\d-\d\d /.test(v)?v.replace(" ","T")+"Z":v))
     : "—";
 const customerStatus = {
   new: "Yeni",
@@ -166,20 +143,24 @@ function customerOrderCard(order, compact = false) {
     <button class="edit" data-customer-edit="${order.id}">Detallar</button><a class="whatsapp" data-customer-whatsapp="${order.id}" href="${whatsappLink(order)}" target="_blank" rel="noopener">WhatsApp</a><button class="remove" data-customer-delete="${order.id}">Sil</button></div>
   </article>`;
 }
-function calc(i) {
-  const c = country(i.country),
-    q = +(i.acquiredQty ?? i.qty) || 0,
-    ship = shipping(i.weight, i.country),
-    purchase = ((+i.price || 0) * q + ship) * c.rate,
-    sales = (+i.sale || 0) * q;
-  return {
-    c,
-    ship,
-    purchase,
-    sales,
-    profit: sales - purchase,
-    pct: sales ? (sales - purchase) / sales : 0,
-  };
+function calc(i) { return StockDomain.costing(i,state); }
+function netLabel(n) {
+  return `<strong class="net-amount ${n<0?'negative':''}">${money(n)} ₼</strong>`;
+}
+const listings={active:'Satışda',preorder:'Ön sifarişlə',unavailable:'Stokda yoxdur',hidden:'Satışdan çıxarılıb',draft:'Qaralama'};
+function editorQuote(e) {
+  const qty=+$('qty').value||0;
+  const acquiredQtyNew=e?Math.max(soldQty(e)+qty,acquiredQty(e)+qty-remainingQty(e)):qty;
+  const item={qty,acquiredQty:acquiredQtyNew,price:+$('price').value,sale:+$('sale').value,
+    country:$('productCountry').value,unitWeightG:+$('weight').value,extraAzn:+$('extraAzn').value};
+  const x=calc(item);
+  $('netPreview').innerHTML=`<span>Partiya · ${x.q} ədəd · ${x.weight.toLocaleString('az-AZ')} q</span>
+    <span>Karqo <b>${money(x.ship*x.c.rate)} ₼</b></span>
+    <span>Maya / ədəd <b>${money(x.unit)} ₼</b></span>
+    <span>Xalis qazanc / ədəd ${item.sale>0?netLabel(x.unitProfit):'—'}</span>
+    <span>Partiya üzrə gözlənilən ${item.sale>0?netLabel(x.profit):'—'}</span>
+    ${item.sale>0?'':'<small>Qiymət yazılana qədər mağazada görünməyəcək.</small>'}`;
+  return item;
 }
 // acquiredQty is the original stock. qty is always the currently remaining stock.
 // These helpers also preserve compatibility with older all-or-nothing sold records.
@@ -302,7 +283,7 @@ function editCustomerOrder(id) {
   const customer = order.customer || {};
   showModal(
     "Müştəri sifarişini redaktə et",
-    `<div class="grid"><div class="field"><label>Ad soyad</label><input id="customerName" value="${esc(customer.name)}"></div><div class="field"><label>Telefon</label><input id="customerPhone" value="${esc(customer.phone)}"></div><div class="field wide"><label>Qeyd</label><input id="customerNote" value="${esc(customer.note || "")}"></div><div class="field"><label>Çatdırılma</label><select id="customerDelivery"><option value="metro" ${customer.delivery === "metro" ? "selected" : ""}>Metro təhvil</option><option value="address" ${customer.delivery === "address" ? "selected" : ""}>Ünvana çatdırılma</option></select></div><div class="field"><label>İstədiyi tarix/saat</label><input id="customerPreferredAt" type="datetime-local" value="${esc(customer.preferredAt || "")}"></div><div class="field"><label>Metro / rayon</label><input id="customerMetro" value="${esc(customer.metro || "")}"></div><div class="field wide"><label>Ünvan</label><input id="customerAddress" value="${esc(customer.address || "")}"></div><div class="field wide"><label>Ödəniş</label><select id="customerPayment"><option value="cash" ${customer.payment === "cash" ? "selected" : ""}>Nağd ödəniş</option><option value="card" ${customer.payment === "card" ? "selected" : ""}>Kartla ödəniş</option></select></div></div><button id="saveCustomerEdit" class="primary" style="margin-top:14px">Dəyişiklikləri yadda saxla</button>`,
+    `<div class="grid"><div class="field"><label>Ad soyad</label><input id="customerName" value="${esc(customer.name)}"></div><div class="field"><label>Telefon</label><input id="customerPhone" value="${esc(customer.phone)}"></div><div class="field wide"><label>Qeyd</label><input id="customerNote" value="${esc(customer.note || "")}"></div><div class="field"><label>Çatdırılma</label><select id="customerDelivery"><option value="metro" ${customer.delivery === "metro" ? "selected" : ""}>Metro təhvil</option><option value="address" ${customer.delivery === "address" ? "selected" : ""}>Ünvana çatdırılma</option></select></div><div class="field"><label>İstədiyi tarix/saat</label><input id="customerPreferredAt" type="datetime-local" value="${esc(customer.preferredAt || "")}"></div><div class="field"><label>Metro / rayon</label><input id="customerMetro" value="${esc(customer.metro || "")}"></div><div class="field wide"><label>Ünvan</label><input id="customerAddress" readonly title="Ünvan dəyişərsə yeni sifariş yaradın" value="${esc(customer.address || "")}"></div><div class="field wide"><label>Ödəniş</label><select id="customerPayment"><option value="cash" ${customer.payment === "cash" ? "selected" : ""}>Nağd ödəniş</option><option value="card" ${customer.payment === "card" ? "selected" : ""}>Kartla ödəniş</option></select></div></div><button id="saveCustomerEdit" class="primary" style="margin-top:14px">Dəyişiklikləri yadda saxla</button>`,
   );
   $("saveCustomerEdit").onclick = async () => {
     await window.flushStock();if(window.StockState.isDirty())return notify("Əvvəl dəyişiklikləri saxlayın.","error");
@@ -311,7 +292,7 @@ function editCustomerOrder(id) {
       credentials: "same-origin", headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: order.status, customer: { name: $("customerName").value, phone: $("customerPhone").value, note: $("customerNote").value, delivery: $("customerDelivery").value, preferredAt: $("customerPreferredAt").value, metro: $("customerMetro").value, address: $("customerAddress").value, payment: $("customerPayment").value } }),
     });
-    if (!response.ok) return notify("Dəyişiklik yadda saxlanmadı.");
+    if (!response.ok) return notify((await response.json()).error||"Dəyişiklik yadda saxlanmadı.");
     await refreshCustomerOrders();
     hideModal();
     render();
@@ -328,7 +309,7 @@ function bindCustomerOrderActions() {
   document.querySelectorAll("[data-customer-status]").forEach((select) => (select.onchange = async () => {
     await window.flushStock();if(window.StockState.isDirty())return notify("Əvvəl dəyişiklikləri saxlayın.","error");
     const response = await fetch(`/api/customer-orders/${select.dataset.customerStatus}`, { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: select.value }) });
-    if (!response.ok) return notify("Status yadda saxlanmadı.");
+    if (!response.ok) {render();return notify((await response.json()).error||"Status yadda saxlanmadı.","error");}
     const result = await response.json().catch(() => ({}));
     if (result.whatsappUrl && confirm("Müştəriyə WhatsApp status mesajı açılsın?")) window.open(result.whatsappUrl, "_blank", "noopener");
     await refreshCustomerOrders();
@@ -340,7 +321,7 @@ function bindCustomerOrderActions() {
     const status = button.dataset.nextStatus;
     await window.flushStock();if(window.StockState.isDirty())return notify("Əvvəl dəyişiklikləri saxlayın.","error");
     const response = await fetch(`/api/customer-orders/${id}`, { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
-    if (!response.ok) return notify("Status yadda saxlanmadı.", "error");
+    if (!response.ok) return notify((await response.json()).error||"Status yadda saxlanmadı.", "error");
     await refreshCustomerOrders();
     render();
   }));
@@ -422,7 +403,7 @@ function compactImage(file) {
         c.width = im.width * z;
         c.height = im.height * z;
         c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-        ok(c.toDataURL("image/png"));
+        ok(c.toDataURL("image/webp",0.84));
       };
       im.onerror=()=>no(new Error("Şəkil oxunmadı."));
       im.src = r.result;
@@ -437,10 +418,10 @@ function tabs() {
   $('orderPicker').onchange=event=>{editing=null;pendingImage='';state.ui.productFormOpen=false;state.active=event.target.value;render();};
 }
 function productDetail(item) {
-  const x = calc(item), sold = soldSummary(item), left = remainingQty(item);
+  const x = calc(item), sold = StockDomain.realized(item,state), left = remainingQty(item);
   showModal(
     item.name,
-    `<div class="detail-card">${safeImg(item.img) ? `<img class="thumb" src="${esc(safeImg(item.img))}">` : '<div class="noimg">Şəkil<br>yoxdur</div>'}<div><p class="category">${esc(item.category || "Digər")} · ${x.c.name}</p><div class="detail-grid"><div>Stokda qalan<b>${left} ədəd</b></div><div>Satılan<b>${soldQty(item)} ədəd</b></div><div>Çəki<b>${item.weight || 0} qr</b></div><div>Ümumi alış<b>${money(x.purchase)} ₼</b></div><div>Reallaşan qazanc<b class="lime">${money(sold.profit)} ₼</b></div><div>Karqo<b>${money(x.ship * x.c.rate)} ₼</b></div></div></div></div>`,
+    `<div class="detail-card">${safeImg(item.img) ? `<img class="thumb" src="${esc(safeImg(item.img))}">` : '<div class="noimg">Şəkil<br>yoxdur</div>'}<div><p class="category">${esc(item.category || "Digər")} · ${x.c.name}</p><div class="detail-grid"><div>Stokda qalan<b>${left} ədəd</b></div><div>Satılan<b>${sold.qty} ədəd</b></div><div>Çəki / ədəd<b>${StockDomain.unitWeight(item).toLocaleString("az-AZ")} q</b></div><div>Partiyanın çəkisi<b>${x.weight} q</b></div><div>Maya / ədəd<b>${money(x.unit)} ₼</b></div><div>Əlavə xərc / ədəd<b>${money(x.extra)} ₼</b></div><div>Xalis qazanc / ədəd<b>${item.sale?netLabel(x.unitProfit):"—"}</b></div><div>Gözlənilən qazanc<b>${item.sale?netLabel(x.profit):"—"}</b></div><div>Ümumi alış<b>${money(x.purchase)} ₼</b></div><div>Faktiki xalis qazanc${netLabel(sold.profit)}</div><div>Karqo<b>${money(x.ship * x.c.rate)} ₼</b></div></div></div></div>`,
   );
 }
 function countryOptions(selected) {
@@ -451,18 +432,128 @@ function countryOptions(selected) {
     )
     .join("");
 }
+
+function classicStats(o,t){
+ const stock=o.items.reduce((n,i)=>n+remainingQty(i),0)
+ const projected=o.items.reduce((n,i)=>n+(Number(i.sale)>0?(i.sale-calc(i).unit)*remainingQty(i):0),0)
+ return `<section class="classic-stats" aria-label="Siyahının nəticələri">${[
+  ['Faktiki xalis qazanc',money(t.profit)+' ₼'],['Satış dövriyyəsi',money(t.sales)+' ₼'],['Qalan stok',stock+' ədəd'],['Gözlənilən qazanc',money(projected)+' ₼']
+ ].map(([k,v])=>`<article><span>${k}</span><strong>${v}</strong></article>`).join('')}</section>`
+}
+function productCard({item:i,index:n}){
+ const left=remainingQty(i),x=calc(i),src=safeImg(i.img||i.image),low=left<=Number(i.minStock??3),priced=Number(i.sale)>0
+ const image=src?`<img loading="lazy" alt="${esc(i.name)}" src="${esc(src)}">`:`<svg class="missing-photo" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 18 32 6l24 12v28L32 58 8 46zm0 0 24 12 24-12M32 30v28M20 12l24 12v10"/></svg>`
+ return `<article class="classic-item"><div class="ci-photo">
+ <button class="ci-open" data-detail="${n}" aria-label="${esc(i.name)} · detallar">${image}</button>
+ <span class="ci-status ${low?'ci-low':''}">${left?(low?'Az qalıb':'Stokda'):'Bitib'} · ${left}</span>
+ <button class="ci-star" data-fav="${n}" aria-pressed="${!!i.favorite}" aria-label="Favorit">${i.favorite?'★':'☆'}</button></div>
+ <div class="ci-body"><div class="ci-meta">${StockDomain.unitWeight(i).toLocaleString('az-AZ')} q / ədəd · ${esc(i.category||'Digər')}</div>
+ <h3>${esc(i.name)}</h3>
+ <div class="ci-prices"><div><small>Satış qiyməti</small><b>${priced?money(i.sale)+' ₼':'—'}</b></div><div><small>Xalis / ədəd</small>${priced?netLabel(x.unitProfit):'—'}</div></div>
+ <details class="ci-more"><summary>${listings[StockDomain.listing(i)]} · ${esc(x.c.name)}</summary>
+ <p>Maya / ədəd <b>${money(x.unit)} ₼</b></p><p>Partiya üzrə <b>${priced?money(x.profit)+' ₼':'—'}</b></p>
+ <p>Faktiki qazanc <b>${money(StockDomain.realized(i,state).profit)} ₼</b></p>
+ <div class="ci-actions"><button data-edit="${n}">Düzəlt</button>${soldQty(i)?`<button data-undo-sale="${n}">Satışı geri al</button>`:''}<button data-remove="${n}">Sil</button></div></details></div>
+ <footer><button data-detail="${n}">Detallar</button>${left&&priced?`<button class="primary" data-sold="${n}">＋ Satış</button>`:`<button class="primary" data-edit="${n}">Düzəlt</button>`}</footer></article>`
+}
+function quickFilters(){
+ const names={all:'Hamısı',low:'Az qalan',margin:'Marja ≥ 30%',favorite:'Favoritlər'}
+ return `<div class="classic-filters">${Object.entries(names).map(([id,title])=>`<button data-classic-filter="${id}" aria-pressed="${(state.ui.quick||'all')===id}">${title}</button>`).join('')}</div>`
+}
+function quickMatch(i){
+ if(state.ui.quick==='low')return remainingQty(i)<=Number(i.minStock??3)
+ if(state.ui.quick==='margin')return calc(i).pct>=.3
+ if(state.ui.quick==='favorite')return !!i.favorite
+ return true
+}
+function orderProducts(rows){
+ const key=state.ui.productSort
+ if(key==='profit')rows.sort((a,b)=>calc(b.item).unitProfit-calc(a.item).unitProfit)
+ if(key==='stock')rows.sort((a,b)=>remainingQty(a.item)-remainingQty(b.item))
+ if(key==='name')rows.sort((a,b)=>a.item.name.localeCompare(b.item.name,'az'))
+ return rows
+}
+function getHistory(){
+ const rows=[]
+ for(const o of state.orders)for(const item of o.items)for(const e of soldEvents(item)){
+  const qty=+e.qty||0
+  rows.push({name:item.name,qty,date:e.soldAt,source:'Əl satışı',sales:e.sales??qty*item.sale,cost:e.purchase??qty*calc(item).unit})
+ }
+ for(const s of state.customerSales||[])rows.push({name:s.name,qty:s.quantity,date:s.soldAt,source:'Mağaza',sales:s.sales,cost:s.purchase})
+ return rows.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0))
+}
+function renderLedger(){
+ const records=getHistory()
+ $('content').innerHTML=`<section class="classic-view"><h1>Satış tarixçəsi</h1><div class="ci-actions"><input type="search" id="logQuery" placeholder="Məhsul axtar…" aria-label="Məhsul axtar"><select id="logType" aria-label="Mənbə"><option value="">Bütün satışlar</option><option>Mağaza</option><option>Əl satışı</option></select></div><div id="logList"></div></section>`
+ function draw(){
+ const q=$('logQuery').value.trim().toLocaleLowerCase('az'),source=$('logType').value
+ const list=records.filter(r=>(!source||r.source===source)&&String(r.name).toLocaleLowerCase('az').includes(q))
+ $('logList').innerHTML=`<p class="ci-totals">${list.length} satış qeydi · Xalis qazanc ${money(list.reduce((t,r)=>t+r.sales-r.cost,0))} ₼</p>`+list.map(r=>`<article class="ci-line"><div><b>${esc(r.name)} × ${Number(r.qty)}</b><small>${r.source} · ${dateTime(r.date)}</small></div><div>${money(r.sales)} ₼<small>Xalis ${netLabel(r.sales-r.cost)}</small></div></article>`).join('')
+ }
+ $('logQuery').oninput=$('logType').onchange=draw;draw()
+}
+function availableForSale(item) {
+ let reserved=0
+ for(const o of state.customerOrders||[])if(!['delivered','cancelled'].includes(o.status))
+ for(const line of o.cart||[])if(String(line.id)===String(item.id)&&line.listing!=='preorder')reserved+=Number(line.quantity)||0
+ return Math.max(0,remainingQty(item)-reserved)
+}
+function planBasket(lines){
+ if(!lines.length||lines.some(({item:i,count:n})=>!i||!Number.isInteger(n)||n<1||n>availableForSale(i)||!(+i.sale>0)))return false
+ for(const {item,count} of lines)addSale(item,count)
+ return true
+}
+function renderCheckout(){
+ const products=state.orders.filter(o=>!o.archived).flatMap(o=>o.items.filter(i=>+i.sale>0&&availableForSale(i)>0).map(item=>({item,order:o.name})))
+ const cart=new Map()
+ $('content').innerHTML=`<section class="classic-view"><h1>Kassa</h1><div class="ci-checkout"><section><input id="cashQuery" type="search" placeholder="Məhsul axtar…" aria-label="Məhsul axtar"><div id="cashItems"></div></section><section id="cashCart"></section></div></section>`
+ function change(k,d){
+ const count=(cart.get(k)||0)+d
+ if(count>availableForSale(products[k].item))return notify('Sərbəst stok kifayət etmir.')
+ if(count>0)cart.set(k,count);else cart.delete(k)
+ draw()
+ }
+ function draw(){
+ const q=$('cashQuery').value.trim().toLocaleLowerCase('az')
+ $('cashItems').innerHTML=products.map(({item:i,order},k)=>!`${i.name} ${order}`.toLocaleLowerCase('az').includes(q)?'':`<button class="ci-line" data-pick="${k}"><span>${esc(i.name)}<small>${esc(order)} · ${availableForSale(i)} ədəd</small></span><span>${money(i.sale)} ₼ ＋</span></button>`).join('')||'<p>Satış üçün uyğun məhsul yoxdur.</p>'
+ $('cashItems').querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>change(+b.dataset.pick,1))
+ let amount=0,profit=0
+ const html=[...cart].map(([k,n])=>{
+ const i=products[k].item;amount+=i.sale*n;profit+=StockDomain.round(i.sale*n)-StockDomain.round(n*calc(i).unit)
+ return `<div class="ci-line"><div>${esc(i.name)}<small>${money(i.sale*n)} ₼</small></div><div><button data-dec="${k}" aria-label="Azalt">−</button> ${n} <button data-inc="${k}" aria-label="Artır">＋</button></div></div>`
+ }).join('')
+ $('cashCart').innerHTML=`<h2>Səbət</h2>${html||'<p>Məhsulu siyahıdan seç.</p>'}<p>Xalis qazanc ${netLabel(profit)}</p><button id="cashPay" class="primary" ${cart.size?'':'disabled'}>Satışı təsdiqlə · ${money(amount)} ₼</button>`
+ $('cashCart').querySelectorAll('[data-dec]').forEach(b=>b.onclick=()=>change(+b.dataset.dec,-1))
+ $('cashCart').querySelectorAll('[data-inc]').forEach(b=>b.onclick=()=>change(+b.dataset.inc,1))
+ $('cashPay').onclick=async()=>{
+ const host=$('content').querySelector('.ci-checkout');host.inert=true
+ try{
+ await window.flushStock()
+ if(window.StockState.isDirty())return notify('Saxlanmamış dəyişikliklər var.','error')
+ if(!planBasket([...cart].map(([k,count])=>({item:products[k].item,count}))))return notify('Stoku yoxlayın.','error')
+ const ok=await save(true)
+ if(!ok){host.dataset.failed='1';$('cashPay').disabled=true;return notify('Satış təsdiqlənmədi. Saxlama bildirişini yoxlayın.','error')}
+ renderCheckout();notify('Satış yadda saxlanıldı.','success')
+ }finally{host.inert=host.dataset.failed==='1'}
+ }
+ }
+ $('cashQuery').oninput=draw;draw()
+}
+
+
 function visibleItems(o) {
   const q = state.ui.search.trim().toLocaleLowerCase("az"),
     status = state.ui.status;
   return (o.items || [])
     .map((item, index) => ({ item, index }))
+    .filter(({item})=>quickMatch(item))
     .filter(
       ({ item }) =>
         (!q ||
           `${item.name} ${item.category || ""}`
             .toLocaleLowerCase("az")
             .includes(q)) &&
-        (status === "all" || (status === "sold" ? soldQty(item) > 0 : remainingQty(item) > 0)),
+        (status === "all" || (status === "sold" ? StockDomain.realized(item,state).qty > 0 : remainingQty(item) > 0)),
     );
 }
 function undoBox() {
@@ -502,17 +593,24 @@ function collapsePanel(panel, id, title, info, opened) {
 function compactPanels(order) {
   const root=$('content');
   const title=document.createElement('header');title.className='workspace-title';
-  title.innerHTML=`<div><p class="eyebrow">SEÇİLMİŞ ALIŞ SİYAHISI</p><h2>${esc(order.name)}</h2><p>${order.items.length} məhsul növü · ${dateTime(order.createdAt)}</p></div><div class="workspace-actions"><button id="editOrderDetails" class="secondary">Siyahı ayarları</button><button id="openProductEditor" class="primary">+ Məhsul əlavə et</button></div>`;
+  title.innerHTML=`<div><p class="eyebrow">İş sahəsi　 /　 Alışlar</p><h1>${esc(order.name)}</h1></div><div class="workspace-actions"><button id="editOrderDetails" class="secondary">Siyahı ayarları</button><button id="openProductEditor" class="primary">＋ Məhsul</button></div>`;
   root.prepend(title);
   const details=document.querySelector('.orderbar');
   collapsePanel(details,'orderDetails','Siyahı ayarları','Ad, büdcə və əlavə əməliyyatlar',state.ui.orderDetailsOpen);
   $('editOrderDetails').onclick=()=>{const d=$('orderDetails');d.open=!d.open;if(d.open)d.scrollIntoView({block:'nearest',behavior:'smooth'});};
-  const metrics=root.querySelector('.metrics');if(metrics)title.after(metrics);
+  const metrics=root.querySelector('.metrics');
+  if(metrics)$('orderDetails').append(metrics);
+  $('orderDetails').querySelector('summary b').textContent='Büdcə, günlük satış və digər əməliyyatlar';
+  $('orderDetails').append($('orderSort'));
   const toolbar=root.querySelector('.tools');toolbar.classList.add('workspace-toolbar');
   toolbar.querySelector('small')?.remove();
+  toolbar.querySelectorAll('[data-classic-filter]').forEach(b=>b.onclick=()=>{state.ui.quick=b.dataset.classicFilter;state.ui.status='all';render()});
+  $('productSort').value=state.ui.productSort||'default';
+  $('productSort').onchange=e=>{state.ui.productSort=e.target.value;render()};
+  $('orderSort').setAttribute('aria-label','Siyahıları sırala');
   $('search').type='search';$('search').setAttribute('aria-label','Məhsul axtar');
   $('statusFilter').setAttribute('aria-label','Məhsul statusu');$('orderSort').setAttribute('aria-label','Siyahıları sırala');
-  const reset=document.createElement('button');reset.className='secondary';reset.textContent='Sıfırla';reset.hidden=!state.ui.search&&state.ui.status==='all';reset.onclick=()=>{state.ui.search='';state.ui.status='all';render();};toolbar.append(reset);
+  const reset=document.createElement('button');reset.className='secondary';reset.textContent='Sıfırla';reset.hidden=!state.ui.search&&state.ui.status==='all'&&(!state.ui.quick||state.ui.quick==='all')&&(!state.ui.productSort||state.ui.productSort==='default');reset.onclick=()=>{state.ui.search='';state.ui.status='all';state.ui.quick='all';state.ui.productSort='default';render();};toolbar.append(reset);
   const panel=root.querySelector('.workspace .form');
   const drawer=document.createElement('dialog');drawer.id='productEditor';drawer.className='product-editor';drawer.setAttribute('aria-labelledby','productEditorTitle');
   const head=document.createElement('header');head.className='editor-heading';head.innerHTML=`<div><p class="eyebrow">${esc(order.name)}</p><h2 id="productEditorTitle">${editing!==null?'Məhsulu redaktə et':'Yeni məhsul'}</h2></div><button type="button" class="secondary" id="closeProductEditor" aria-label="Paneli bağla">×</button>`;
@@ -521,18 +619,6 @@ function compactPanels(order) {
   $('closeProductEditor').onclick=close;drawer.addEventListener('cancel',event=>{event.preventDefault();close();});
   $('openProductEditor').onclick=()=>{state.ui.productFormOpen=true;drawer.showModal();$('name').focus();};
   if(editing!==null||state.ui.productFormOpen)requestAnimationFrame(()=>{if(drawer.isConnected&&!drawer.open){drawer.showModal();$('name').focus();}});
-  const labels=['Şəkil','Məhsul','Qalan say','Ümumi alış','Satış','Qazanc','Əməliyyat'];
-  const grid=document.createElement('div');grid.className='purchase-grid';grid.setAttribute('aria-label','Alış siyahısının məhsulları');
-  root.querySelectorAll('.items tbody tr').forEach(row=>{
-    const cells=Array.from(row.cells);const card=document.createElement('article');card.className='purchase-card';
-    if(cells.length===1){card.className='catalog-empty';card.textContent='Uyğun məhsul yoxdur. Filtri dəyiş və ya yeni məhsul əlavə et.';grid.append(card);return;}
-    cells.forEach((cell,n)=>{
-      const block=document.createElement(n===6?'footer':'div');block.className=['purchase-media','purchase-name','purchase-quantity','purchase-value','purchase-value','purchase-value profit','purchase-actions'][n];
-      if(n>=2&&n<=5){const label=document.createElement('span');label.className='purchase-label';label.textContent=labels[n];block.append(label);const value=document.createElement('div');value.append(...cell.childNodes);block.append(value);}else block.append(...cell.childNodes);
-      card.append(block);
-    });grid.append(card);
-  });
-  root.querySelector('.tablebox').replaceWith(grid);
   panel.querySelectorAll('.field').forEach(field=>{const label=field.querySelector('label'),input=field.querySelector('input,select');if(label&&input?.id)label.htmlFor=input.id;});
 }
 function renderOperationsHub() {
@@ -579,6 +665,13 @@ function renderCustomerPanel() {
 }
 function render() {
   if (isCustomerPage) return renderCustomerPanel();
+  const mode=location.search?new URLSearchParams(location.search).get('view'):null;
+  if(mode==='cash'||mode==='history'){
+    document.querySelector('.ci-lists').hidden=true;
+    $('operationsHub').hidden=true;
+    $('ciPageName').textContent=mode==='cash'?'Kassa':'Satış tarixçəsi';
+    return mode==='cash'?renderCheckout():renderLedger();
+  }
   renderOperationsHub();
   if (!state.orders.length) return newOrder();
   $("archiveToggle").textContent = state.ui.showArchived
@@ -602,40 +695,25 @@ function render() {
     remain = (+o.budget || 0) - t.purchase + t.sales,
     spent = Math.max(0, t.purchase - t.sales),
     used = o.budget ? Math.min(100, (spent / +o.budget) * 100) : 0,
-    today = new Date().toDateString(),
+    today = StockDomain.bakuDate(),
     todaySold = (o.items || []).flatMap((i) =>
       soldEvents(i)
-        .filter((event) => event.soldAt && new Date(event.soldAt).toDateString() === today)
-        .map((event) => ({ item: i, qty: Number(event.qty) || 0 })),
+        .filter((event) => event.soldAt && StockDomain.bakuDate(Date.parse(event.soldAt)) === today)
+        .map((event) => ({ item: i, sales:event.sales, qty: Number(event.qty) || 0 })),
     ),
     todayCustomerSales = (state.customerSales || []).filter(
-      (sale) => sale.orderId === o.id && sale.soldAt && new Date(sale.soldAt).toDateString() === today,
+      (sale) => sale.orderId === o.id && sale.soldAt && StockDomain.bakuDate(Date.parse(sale.soldAt)) === today,
     ),
-    todayValue = todaySold.reduce((s, sale) => s + soldSummary(sale.item, sale.qty).sales, 0) + todayCustomerSales.reduce((sum, sale) => sum + (Number(sale.sales) || 0), 0),
-    rows = visibleItems(o);
+    todayValue = todaySold.reduce((s, sale) => s + (sale.sales??(sale.item.sale*sale.qty)), 0) + todayCustomerSales.reduce((sum, sale) => sum + (Number(sale.sales) || 0), 0),
+    rows = orderProducts(visibleItems(o));
   $("content").innerHTML =
-    `<section class="box orderbar"><div class="field name"><label>Sifarişin adı</label><input id="orderName" value="${esc(o.name)}"></div><div class="field"><label>Yaradılma tarixi</label><input readonly value="${dateTime(o.createdAt)}"></div><div class="field"><label>Büdcə (₼)</label><input id="budget" type="number" min="0" value="${o.budget || 0}"></div><div class="field"><label>Qısa qeyd</label><input id="orderNote" maxlength="80" value="${esc(o.note || "")}" placeholder="Məsələn: Avqust malları"></div><button id="duplicateOrder" class="secondary" title="Bu cədvəlin kopyasını yarat">Dublikat et</button><button id="archiveOrder" class="secondary">${o.archived ? "Arxivdən çıxar" : "Arxivlə"}</button><button id="deleteOrder" class="danger">Sifarişi sil</button></section><section class="box tools"><input id="search" value="${esc(state.ui.search)}" placeholder="Məhsul adında axtarış…"><select id="statusFilter"><option value="all">Bütün məhsullar</option><option value="sold" ${state.ui.status === "sold" ? "selected" : ""}>Satılanlar</option><option value="unsold" ${state.ui.status === "unsold" ? "selected" : ""}>Satılmayanlar</option></select><select id="orderSort"><option value="newest">Yeni sifarişlər əvvəl</option><option value="oldest" ${state.ui.orderSort === "oldest" ? "selected" : ""}>Köhnə sifarişlər əvvəl</option></select><small>Son yadda saxlanma: ${dateTime(state.ui.lastSavedAt)}</small></section><section class="workspace"><aside class="box form"><h2>${e ? "Məhsulu redaktə et" : "Məhsul əlavə et"}</h2><div class="grid"><div class="field wide"><label>Məhsulun adı</label><input id="name" value="${e ? esc(e.name) : ""}" placeholder="Məsələn: Kreatin"></div><div class="field"><label>Kateqoriya</label><select id="category">${["Əlavələr", "Geyim", "Elektronika", "Kosmetika", "Ev və digər"].map((v) => `<option ${e?.category === v ? "selected" : ""}>${v}</option>`).join("")}</select></div><div class="field"><label>Ölkə</label><select id="productCountry">${countryOptions(e ? e.country : "america")}</select></div><div class="field"><label>Say</label><div class="qty-control"><button type="button" id="qtyMinus">−</button><input id="qty" type="number" min="1" value="${e ? e.qty : 1}"><button type="button" id="qtyPlus">+</button></div></div><div class="field"><label>Minimum stok</label><input id="minStock" type="number" min="0" value="${e?.minStock ?? 3}"></div><div class="field"><label>Alış qiyməti</label><input id="price" type="number" min="0" step=".01" value="${e ? e.price : 0}"></div><div class="field"><label>Satış qiyməti (₼)</label><input id="sale" type="number" min="0" step=".01" value="${e ? e.sale : 0}"></div><div class="field wide"><label>Çəki (qram, ümumi)</label><input id="weight" type="number" min="0" value="${e ? e.weight : 0}"></div><div class="field wide"><label>Məhsul şəkli</label><input id="image" class="file" type="file" accept="image/png,image/jpeg,image/webp">${e && pendingImage ? '<button id="deleteImage" class="remove" style="margin-top:8px">Şəkli sil</button>' : ""}</div></div><p class="hint">Seçilən ölkənin tarifi və məzənnəsi avtomatik tətbiq olunur.</p><button id="saveItem" class="primary save">${e ? "Dəyişiklikləri yadda saxla" : "Listə əlavə et"}</button>${e ? '<button id="cancelEdit" class="secondary save">Ləğv et</button>' : ""}</aside><section class="box tablebox"><div class="scroll"><table class="items"><thead><tr><th>Şəkil</th><th>Məhsul</th><th>Say</th><th>Ümumi alış</th><th>Satış</th><th>Qazanc</th><th>Əməliyyat</th></tr></thead><tbody>${
-      rows.length
-        ? rows
-            .map(({ item: i, index: n }) => {
-              const x = calc(i),
-                sold = soldSummary(i),
-                left = remainingQty(i),
-                soldCount = soldQty(i),
-                im = safeImg(i.img)
-                  ? `<img class="thumb" src="${esc(safeImg(i.img))}">`
-                  : '<div class="noimg">Şəkil<br>yoxdur</div>';
-              const isLow = left > 0 && left <= (+i.minStock || 3);
-              const statusClass = left === 0 ? "sold" : isLow ? "low" : "ok";
-              const statusLabel = left === 0 ? "Hamısı satılıb" : isLow ? "Stok azalır" : "Stok normaldır";
-              return `<tr><td>${im}</td><td class="product-cell"><button class="fav ${i.favorite ? "active" : ""}" data-fav="${n}" title="Favorit">★</button><button class="product-link" data-detail="${n}"><b>${esc(i.name)}</b></button><span class="product-subline"><span class="row-status ${statusClass}" title="${statusLabel}" aria-label="${statusLabel}"><i></i></span><small>${esc(i.category || "Digər")} · ${x.c.name}</small></span></td><td class="num"><b>${left}</b><br><small>${soldCount} satılıb</small></td><td class="num">${money(x.purchase)} ₼</td><td class="num">${money(sold.sales)} ₼</td><td class="num lime">${money(sold.profit)} ₼</td><td><div class="table-actions">${left ? `<button class="sold table-sale" data-sold="${n}" title="Satış əlavə et">+ Satış</button>` : ""}${soldCount ? `<button class="undo-sale" data-undo-sale="${n}" title="Son satışı geri al" aria-label="Son satışı geri al">↶</button>` : ""}<button class="edit" data-edit="${n}" title="Redaktə et">Düzəlt</button><button class="remove" data-remove="${n}" title="Sil">Sil</button></div></td></tr>`;
-            })
-            .join("")
-        : '<tr><td colspan="7" class="empty">Bu filterdə məhsul yoxdur.</td></tr>'
-    }</tbody></table></div></section></section><section class="metrics"><div class="box metric"><span>Ümumi alış</span><strong>${money(t.purchase)} ₼</strong></div><div class="box metric"><span>Bu gün satılanlar</span><strong>${todaySold.reduce((sum, sale) => sum + sale.qty, 0) + todayCustomerSales.reduce((sum, sale) => sum + (Number(sale.quantity) || 0), 0)} ədəd</strong><small>${money(todayValue)} ₼ satış</small></div><div class="box metric"><span>Satış qazancı</span><strong class="lime">${money(t.profit)} ₼</strong></div><div class="box metric budget-card"><span>Büdcə: xərcləndi / qaldı</span><strong>${money(spent)} ₼ / ${money(Math.max(0, remain))} ₼</strong><div class="progress"><i style="width:${used}%"></i></div><small>${used.toFixed(1)}% xərclənib</small></div></section>`;
+    `<section class="box orderbar"><div class="field name"><label>Sifarişin adı</label><input id="orderName" value="${esc(o.name)}"></div><div class="field"><label>Yaradılma tarixi</label><input readonly value="${dateTime(o.createdAt)}"></div><div class="field"><label>Büdcə (₼)</label><input id="budget" type="number" min="0" value="${o.budget || 0}"></div><div class="field"><label>Qısa qeyd</label><input id="orderNote" maxlength="80" value="${esc(o.note || "")}" placeholder="Məsələn: Avqust malları"></div><button id="duplicateOrder" class="secondary" title="Bu cədvəlin kopyasını yarat">Dublikat et</button><button id="archiveOrder" class="secondary">${o.archived ? "Arxivdən çıxar" : "Arxivlə"}</button><button id="deleteOrder" class="danger">Sifarişi sil</button></section>${classicStats(o,t)}<section class="box tools">${quickFilters()}<input id="search" value="${esc(state.ui.search)}" placeholder="Məhsul axtar…"><select id="productSort" aria-label="Məhsulları sırala"><option value="default">Standart</option><option value="profit">Xalis qazanc ↓</option><option value="stock">Stok ↑</option><option value="name">Ad A–Z</option></select><select id="statusFilter"><option value="all">Bütün məhsullar</option><option value="sold" ${state.ui.status === "sold" ? "selected" : ""}>Satılanlar</option><option value="unsold" ${state.ui.status === "unsold" ? "selected" : ""}>Satılmayanlar</option></select><select id="orderSort"><option value="newest">Yeni sifarişlər əvvəl</option><option value="oldest" ${state.ui.orderSort === "oldest" ? "selected" : ""}>Köhnə sifarişlər əvvəl</option></select><small>Son yadda saxlanma: ${dateTime(state.ui.lastSavedAt)}</small></section><section class="workspace"><aside class="box form"><h2>${e ? "Məhsulu redaktə et" : "Məhsul əlavə et"}</h2><div class="grid"><div class="field wide"><label>Məhsulun adı</label><input id="name" value="${e ? esc(e.name) : ""}" placeholder="Məsələn: Kreatin"></div><div class="field"><label>Kateqoriya</label><select id="category">${["Əlavələr", "Geyim", "Elektronika", "Kosmetika", "Ev və digər"].map((v) => `<option ${e?.category === v ? "selected" : ""}>${v}</option>`).join("")}</select></div><div class="field"><label>Ölkə</label><select id="productCountry">${countryOptions(e ? e.country : "america")}</select></div><div class="field"><label>Say</label><div class="qty-control"><button type="button" id="qtyMinus">−</button><input id="qty" type="number" min="${e?0:1}" value="${e ? remainingQty(e) : 1}"><button type="button" id="qtyPlus">+</button></div></div><div class="field"><label>Minimum stok</label><input id="minStock" type="number" min="0" value="${e?.minStock ?? 3}"></div><div class="field"><label>Alış / ədəd (ölkə valyutası)</label><input id="price" type="number" min="0" step=".01" value="${e ? e.price : 0}"></div><div class="field"><label>Satış qiyməti (₼)</label><input id="sale" type="number" min="0" step=".01" value="${e ? e.sale : 0}"></div><div class="field wide"><label>1 ədədin çəkisi (qram)</label><input id="weight" type="number" min="0" step="any" value="${e ? StockDomain.unitWeight(e) : 0}"></div><div class="field wide"><label>Əlavə xərc / ədəd (₼)</label><input id="extraAzn" type="number" min="0" step=".01" value="${e?.extraAzn||0}"><small>Qablaşdırma, komissiya və digər xərclərin bir ədədə düşən payı.</small></div><div class="field wide"><label>Mağaza statusu</label><select id="listing">${Object.entries(listings).map(([k,v])=>`<option value="${k}" ${k===(e?.listing||"active")?"selected":""}>${v}</option>`).join("")}</select></div><div class="field wide"><div id="netPreview" aria-live="polite"></div></div><div class="field wide"><label>Məhsul şəkli</label><input id="image" class="file" type="file" accept="image/png,image/jpeg,image/webp">${e && pendingImage ? '<button id="deleteImage" class="remove" style="margin-top:8px">Şəkli sil</button>' : ""}</div></div><p class="hint">Seçilən ölkənin tarifi və məzənnəsi avtomatik tətbiq olunur.</p><button id="saveItem" class="primary save">${e ? "Dəyişiklikləri yadda saxla" : "Listə əlavə et"}</button>${e ? '<button id="cancelEdit" class="secondary save">Ləğv et</button>' : ""}</aside><div class="classic-grid" aria-label="Məhsullar">${rows.length?rows.map(productCard).join(''):'<div class="catalog-empty">Məhsul tapılmadı. Filtri dəyiş və ya yeni məhsul əlavə et.</div>'}</div></section><section class="metrics"><div class="box metric"><span>Ümumi alış</span><strong>${money(t.purchase)} ₼</strong></div><div class="box metric"><span>Bu gün satılanlar</span><strong>${todaySold.reduce((sum, sale) => sum + sale.qty, 0) + todayCustomerSales.reduce((sum, sale) => sum + (Number(sale.quantity) || 0), 0)} ədəd</strong><small>${money(todayValue)} ₼ satış</small></div><div class="box metric"><span>Faktiki xalis qazanc</span>${netLabel(t.profit)}<small>Qalan stok üzrə gözlənilən · ${money(o.items.reduce((sum,i)=>sum+(i.sale?(i.sale-calc(i).unit)*remainingQty(i):0),0))} ₼</small></div><div class="box metric budget-card"><span>Büdcə: xərcləndi / qaldı</span><strong>${money(spent)} ₼ / ${money(Math.max(0, remain))} ₼</strong><div class="progress"><i style="width:${used}%"></i></div><small>${used.toFixed(1)}% xərclənib</small></div></section>`;
   compactPanels(o);
   bind(o, e);
   undoBox();
+}
+function pendingProduct(i){
+  return state.customerOrders.some(o=>!['delivered','cancelled'].includes(o.status)&&o.cart?.some(line=>String(line.id)===String(i.id)));
 }
 function bind(o, e) {
   $("orderName").onchange = (v) => {
@@ -667,6 +745,8 @@ function bind(o, e) {
     render();
   };
   $("deleteOrder").onclick = () => {
+    if(o.items.some(i=>StockDomain.realized(i,state).qty))return notify("Satış tarixçəsi var. Siyahını arxivləyin.");
+    if(o.items.some(i=>pendingProduct(i)))return notify("Aktiv sifarişdə olan məhsulu silmək olmaz.");
     if (confirm("Sifariş silinsin?")) {
       state.orders = state.orders.filter((x) => x.id !== o.id);
       state.active = state.orders[0]?.id || null;
@@ -685,13 +765,22 @@ function bind(o, e) {
   $("qtyMinus").onclick = () =>
     ($("qty").value = Math.max(1, (+$("qty").value || 1) - 1));
   $("qtyPlus").onclick = () => ($("qty").value = (+$("qty").value || 0) + 1);
+  const preview=()=>editorQuote(e);
+  $('productEditor').addEventListener('input',preview);
+  for(const id of ['qtyMinus','qtyPlus'])$(id).addEventListener('click',preview);
+  preview();
   $("image").onchange = async (v) => {
-    if (v.target.files[0]) {try{pendingImage=await compactImage(v.target.files[0]);}catch{notify("Şəkil oxunmadı.","error");}}
+    if(v.target.files[0]){
+      const button=$("saveItem");button.disabled=true;
+      try{const src=await compactImage(v.target.files[0]);if(button.isConnected)pendingImage=src;}
+      catch{notify("Şəkil oxunmadı.","error");}
+      finally{button.disabled=false;}
+    }
   };
   if ($("deleteImage"))
     $("deleteImage").onclick = () => {
       pendingImage = "";
-      render();
+      $("image").value=""; $("deleteImage").hidden=true;
     };
   if ($("cancelEdit"))
     $("cancelEdit").onclick = () => {
@@ -700,14 +789,11 @@ function bind(o, e) {
       state.ui.productFormOpen=false;
       render();
     };
-  $("saveItem").onclick = () => {
-    const requestedQty = +$("qty").value || 0;
-    const adjustedAcquiredQty = e
-      ? Math.max(
-          soldQty(e) + requestedQty,
-          acquiredQty(e) + requestedQty - remainingQty(e),
-        )
-      : requestedQty;
+  $("saveItem").onclick = async () => {
+    for(const field of $('productEditor').querySelectorAll('input[type=number]')){
+      if(!field.reportValidity())return;
+    }
+    const quote=editorQuote(e), requestedQty=quote.qty, adjustedAcquiredQty=quote.acquiredQty;
     const i = {
       id: e?.id || crypto.randomUUID(),
       name: $("name").value.trim(),
@@ -718,7 +804,7 @@ function bind(o, e) {
       minStock: +$("minStock").value || 0,
       price: +$("price").value || 0,
       sale: +$("sale").value || 0,
-      weight: +$("weight").value || 0,
+      unitWeightG:quote.unitWeightG, extraAzn:quote.extraAzn, listing:$("listing").value,
       img: pendingImage,
       favorite: e?.favorite || false,
       soldQty: e ? soldQty(e) : 0,
@@ -726,13 +812,27 @@ function bind(o, e) {
       sold: requestedQty===0,
       soldAt: e?.soldAt || null,
     };
-    if (!i.name || !Number.isInteger(i.qty) || i.qty<0 || (!e&&i.qty===0) || [i.price,i.sale,i.weight,i.minStock].some(v=>!Number.isFinite(v)||v<0)) return notify("Ad, tam məhsul sayı və mənfi olmayan qiymətlər yazın.");
+    if (!i.name || !Number.isInteger(i.qty) || i.qty<0 || (!e&&i.qty===0) || [i.price,i.sale,i.unitWeightG,i.extraAzn,i.minStock].some(v=>!Number.isFinite(v)||v<0)) return notify("Ad, tam məhsul sayı və mənfi olmayan qiymətlər yazın.");
+    if(i.img?.startsWith('data:') && i.img!==e?.img){
+      const button=$('saveItem');button.disabled=true;
+      try{
+        const [head,base64]=i.img.split(',');
+        const blob=new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:head.slice(5,-7)});
+        const res=await fetch('/api/product-image',{method:'POST',body:blob});
+        const data=await res.json();
+        if(!res.ok||!data.url)throw new Error(data.error||'Şəkil saxlanmadı.');
+        if(!button.isConnected)return;
+        i.img=data.url;
+      }catch(err){return notify(err.message,'error');}
+      finally{button.disabled=false;}
+    }
     i.sold=i.qty===0;
     if (e) o.items[editing] = i;
     else o.items.push(i);
     editing = null;
     pendingImage = "";
     state.ui.productFormOpen=false;
+    state.ui.search="";state.ui.status="all";state.ui.quick="all";
     save();
     render();
   };
@@ -760,6 +860,8 @@ function bind(o, e) {
     (b) =>
       (b.onclick = () => {
         const index = +b.dataset.remove;
+        if(pendingProduct(o.items[index]))return notify("Aktiv sifarişdə olan məhsulu silmək olmaz.");
+        if(StockDomain.realized(o.items[index],state).qty)return notify("Satış tarixçəsini qorumaq üçün məhsulu satışdan çıxarın.");
         lastDeleted = { orderId: o.id, index, item: o.items[index] };
         o.items.splice(index, 1);
         save();
@@ -769,8 +871,8 @@ function bind(o, e) {
   document.querySelectorAll("[data-sold]").forEach(
     (b) =>
       (b.onclick = async () => {
-        const i = o.items[+b.dataset.sold];
-        const max = remainingQty(i);
+        const i = o.items[+b.dataset.sold];if(!+i.sale)return notify("Əvvəl satış qiyməti yazın.");
+        const max = availableForSale(i);if(!max)return notify("Bütün stok müştəri sifarişlərində rezerv edilib.");
         const count = window.StockPilotUI?.promptNumber
           ? await window.StockPilotUI.promptNumber({ title: "Satış əlavə et", label: `Stokda ${max} ədəd var. Neçə ədəd satıldı?`, min: 1, max, value: 1, confirmText: "Satışı əlavə et" })
           : Number(prompt(`Neçə ədəd satıldı? Stokda ${max} ədəd var.`, "1"));
@@ -857,11 +959,11 @@ async function exportExcel() {
         "Alış (₼)",
         "Karqo (₼)",
         "Ümumi alış",
-        "Satış",
-        "Qazanc",
+        "Gözlənilən satış",
+        "Gözlənilən xalis qazanc",
         "Faiz",
         "Status",
-        "Satış tarixi",
+        "Son əl satışı","1 ədədin çəkisi (qram)","Ümumi çəki (q)","Əlavə xərc / ədəd","Maya / ədəd","Xalis qazanc / ədəd","Faktiki satış (₼)","Faktiki xalis qazanc (₼)",
       ],
     ];
     o.items.forEach((i) => {
@@ -870,15 +972,15 @@ async function exportExcel() {
         i.name,
         i.category || "Digər",
         x.c.name,
-        i.qty,
-        (+i.price || 0) * (+i.qty || 0) * x.c.rate,
+        acquiredQty(i),
+        (+i.price || 0) * acquiredQty(i) * x.c.rate,
         x.ship * x.c.rate,
         x.purchase,
         x.sales,
-        x.profit,
+        i.sale?x.profit:"",
         x.pct,
-        i.sold ? "Satılıb" : "Satılmayıb",
-        i.soldAt ? dateTime(i.soldAt) : "",
+        listings[StockDomain.listing(i)],
+        soldEvents(i).length ? dateTime(soldEvents(i).at(-1).soldAt) : "",StockDomain.unitWeight(i),x.weight,x.extra,StockDomain.round(x.unit),i.sale?x.unitProfit:"",StockDomain.realized(i,state).sales,StockDomain.realized(i,state).profit,
       ]);
     });
     const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -896,6 +998,7 @@ async function exportExcel() {
       { wch: 14 },
       { wch: 18 },
     ];
+    ws["!cols"]=rows[0].map((v,n)=>({wch:Math.max(ws["!cols"][n]?.wch||14,v.length+3)}));
     XLSX.utils.book_append_sheet(
       wb,
       ws,
@@ -909,6 +1012,7 @@ function normalizeHeader(value) {
     .trim()
     .toLocaleLowerCase("az")
     .replace(/ə/g, "e")
+    .replace(/ç/g,"c")
     .replace(/[ğ]/g, "g")
     .replace(/[ı]/g, "i")
     .replace(/[ö]/g, "o")
@@ -981,19 +1085,20 @@ async function importItems(file) {
                   "salesprice",
                 ]),
               ) || 0,
-            weight:
+            extraAzn:Number(readImportValue(row,["elavexerc","elavexerceded","extraazn"]))||0,
+            unitWeightG:
               Number(
-                readImportValue(row, ["ceki", "weight", "gram", "grams"]),
+                readImportValue(row, ["1ededincekisiqram","1ededincekisi","ceki", "weight", "gram", "grams"]),
               ) || 0,
             img: "",
             sold,
             soldAt: sold ? new Date().toISOString() : null,
           };
         })
-        .filter((item) => item.name && Number.isInteger(item.qty) && item.qty > 0 && [item.price,item.sale,item.weight].every(v=>Number.isFinite(v)&&v>=0));
+        .filter((item) => item.name && Number.isInteger(item.qty) && item.qty > 0 && [item.price,item.sale,item.unitWeightG,item.extraAzn].every(v=>Number.isFinite(v)&&v>=0));
       if (!items.length) {
         return notify(
-          "Oxunan məhsul tapılmadı. Başlıqlar: Məhsul, Say, Alış qiyməti, Satış qiyməti, Çəki, Ölkə, Kateqoriya, Status.",
+          "Oxunan məhsul tapılmadı. Başlıqlar: Məhsul, Say, Alış qiyməti, Satış qiyməti, 1 ədədin çəkisi (qram), Ölkə, Kateqoriya, Status.",
         );
       }
       if(!o)return notify("Əvvəl aktiv sifariş seçin.");
@@ -1016,30 +1121,32 @@ async function downloadImportTemplate() {
       "Say",
       "Alış qiyməti",
       "Satış qiyməti",
-      "Çəki",
+      "1 ədədin çəkisi (qram)",
       "Ölkə",
       "Kateqoriya",
-      "Status",
+      "Status","Əlavə xərc / ədəd",
     ],
-    ["Kreatin", 2, 27, 120, 360, "Amerika", "Əlavələr", "Satılmayıb"],
+    ["Kreatin", 2, 27, 120, 180, "Amerika", "Əlavələr", "Satılmayıb",0],
   ];
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws["!cols"] = [
     { wch: 26 },
     { wch: 8 },
     { wch: 14 },
-    { wch: 15 },
-    { wch: 11 },
+    { wch: 17 },
+    { wch: 27 },
     { wch: 13 },
     { wch: 17 },
     { wch: 14 },
   ];
   const wb = XLSX.utils.book_new();
+  ws["!cols"][8]={wch:22};
   XLSX.utils.book_append_sheet(wb, ws, "Məhsullar");
   XLSX.writeFile(wb, "stockpilot-mehsul-import-nuemune.xlsx");
 }
 window.startStockPilot = () => {
   $("profileBtn").onclick = () => (location.href = "profile.html");
+  if(!isCustomerPage)$("personalOrdersPanel").onclick=()=>{location.href="dashboard.html"};
   if (isCustomerPage) {
     $("personalOrdersPanel").onclick = () => (location.href = "dashboard.html");
     const refreshWhenVisible = async () => {
@@ -1081,7 +1188,7 @@ window.startStockPilot = () => {
     const itemText = o.items
       .map((item) => `${esc(item.name)} — ${money(calc(item).sales)} ₼`)
       .join("<br>");
-    w.document.write(`<title>Qiymət təklifi</title><h1>${esc(o.name)}</h1><p>${itemText}</p><h2>Cəmi: ${money(totals(o).sales)} ₼</h2><p>StockPilot qiymət təklifi</p>`);
+    w.document.write(`<title>Qiymət təklifi</title><h1>${esc(o.name)}</h1><p>${itemText}</p><h2>Cəmi: ${money(o.items.reduce((sum,i)=>sum+calc(i).sales,0))} ₼</h2><p>StockPilot qiymət təklifi</p>`);
     w.document.close();
     w.print();
   };

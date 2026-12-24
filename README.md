@@ -1,57 +1,35 @@
-# StockPilot — şəxsi stok, sifariş və açıq mağaza sistemi
+# StockPilot v2.02
 
-Versiya: 47.0.0. OpenAI quraşdırılması üçün `V47-OPENAI-SETUP.md` faylını oxuyun. Testlər: `npm test`.
+## Klassik görünüş
 
-Paketdən köhnə dəyişiklik qeydləri, yoxlama ekran görüntüləri və istifadə edilməyən `cargo.js`, `order-success.js` silinib. Aktiv səhifələr, stillər, OpenAI inteqrasiyası və testlər saxlanılıb.
+Alış siyahısında hər kart bir ədədin çəkisini və gözlənilən xalis qazancını göstərir. Faktiki qazanc satılan miqdara görə hesablanır. Kassa bir neçə məhsulu eyni anda satmağa imkan verir. Tarixçədə hər məhsul ayrıca sətirdə göstərilir.
 
-Bu paket **static upload üçün deyil**. Fərdi hesabların, şifrələrin, sifarişlərin və statistikanın telefonla digər kompüterdə də eyni qalması üçün Cloudflare Worker + D1 database ilə deploy edilməlidir.
+## Mövcud saytı yeniləmək
 
-## Quraşdırma
+Bu paket Cloudflare Worker və D1 üçün nəzərdə tutulub. Orijinal Worker adı, D1 identifikatoru və cron planı saxlanılıb. npm versiyası 2.0.2, sayt və API versiyası 2.02-dir.
 
-1. Cloudflare-də `stockpilot-db` adlı D1 database yaradın.
-2. Worker Settings → Variables and Secrets hissəsində `AUTH_SECRET` yaradın. Uzun, təsadüfi bir mətn yazın (ən azı 32 simvol).
-3. D1 Console-da `schema.sql` faylının bütün məzmununu yenidən işə salın. Bu, açıq mağaza sifarişləri üçün `customer_orders` cədvəlini yaradır.
-4. Layihəni GitHub-a bu qovluğun içindəki bütün faylları birlikdə yükləyin və `npx wrangler deploy` ilə deploy edin.
+1. Yeniləmədən əvvəl D1-in ehtiyat nüsxəsini götürün. Mövcud bazanı və AUTH_SECRET dəyərini saxlayın. Bazanı sıfırlamayın.
+2. Bütün faylları, o cümlədən .assetsignore faylını birlikdə yeniləyin. Köhnə faylları yeni paketə əlavə etməyin.
+3. Node.js 22.13 və ya daha yeni mühitdə layihə qovluğunda `npm test` işlədin. Testlər yaddaşdakı SQLite bazası və sadələşdirilmiş səhifə elementləri ilə işləyir.
+4. wrangler.jsonc daxilində DB bağlantısını öz hesabınızla tutuşdurun. İlk quraşdırmada D1-də schema.sql icra edin və AUTH_SECRET yaradın. Mövcud layihədə əlavə cədvəllər ilk uyğun API sorğularında avtomatik yaradılır.
+5. Cloudflare hesabınıza bağlı mühitdə `npx wrangler deploy` işlədin. Açıq səhifələri yeniləyin. /api/version cavabında 2.02 göründüyünü yoxlayın. Köhnə mağaza səhifəsi yeni qiymət yoxlaması üçün yenidən açılmalıdır.
 
-Bu paket qovluqsuz quruluşdadır: HTML, CSS, JS, ikonlar və `worker.js` eyni qovluqdadır. `worker.js`, `schema.sql` və `wrangler.jsonc` silinməməlidir.
-Profil şəkli indi aktiv deyil; qeydiyyatda şəkil seçmədən davam edin. Bu, əlavə ödənişli R2 yaddaşı tələb etməməsi üçündür.
+## Məhsulun hesablanması
 
-## Nəticə
+Məhsulun sayını, xarici valyutada bir ədədin alış qiymətini, manatla bir ədədin satış qiymətini və bir ədədin çəkisini qramla yazın. Əlavə xərcləri manatla bir ədədə bölərək daxil edin. Məsələn, 5 ədəd üçün ümumi 5 ₼ qablaşdırma xərci varsa, xanaya 1 yazın.
 
-- Hər username ayrı profildir.
-- Sifariş, məhsul, foto və statistika həmin userə məxsusdur.
-- İstənilən cihazdan eyni username və 4 rəqəmli şifrə ilə giriş etmək olur.
-- “Satıldı et” seçimi satış tarixini saxlayır; statistika gün/həftə/ay/il üzrə bu məlumatlardan hesablanır.
+Karqo ilkin alınan say × bir ədədin çəkisi üzrə hesablanır. Satış qalan stoku azaldır. İlkin say eyni qaldığı müddətdə satış karqo tarifini dəyişmir. Köhnə verilənlərdə weight ümumi çəki olaraq qalır. Redaktə zamanı ilkin saya bölünür. Yeni məhsullar unitWeightG istifadə edir. Excel idxalında “1 ədədin çəkisi (qram)” və qısa “Çəki” sütunları bir ədədə aiddir. Köhnə Excel-də ümumi çəki varsa idxaldan əvvəl saya bölün.
 
-## Müştəri sifarişləri
+Xalis qazanc = satış qiyməti − alışın manat qarşılığı − bir ədədə düşən karqo − daxil edilmiş əlavə xərc. Daxil edilməmiş vergi, reklam, bank və digər xərclər avtomatik çıxılmır. Çatdırılma haqqı məhsul gəlirinə daxil deyil. Partiya hesabı yuvarlaqlaşdırılmamış maya ilə aparılır. Ayrı-ayrı satışlar qəpiyə yuvarlaqlaşdırıldığı üçün cəmdə kiçik fərq mümkündür. Faktiki nəticəyə əl ilə qeyd olunan və çatdırılmış mağaza satışları daxildir. Əvvəlki satış qeydləri saxlanılır.
 
-- Mağaza linki: `store.html?shop=USERNAME`.
-- Müştəri sifarişləri ayrıca **Müştəri sifarişləri** səhifəsində görünür; şəxsi alış-satış paneli daha yığcam qalır.
-- Hər müştəri sifarişini statusa görə izləmək, redaktə etmək və tam silmək olar.
-- `Tamamlandı` statusunda məhsul stokdan düşür, satış və qazanc şəxsi statistikaya yazılır; sifariş əsas siyahıdan çıxıb **Ümumi sifarişlər** tarixçəsində qalır.
-- WhatsApp düyməsi şəxsi WhatsApp tətbiqində hazır status mətnini açır. Bu pulsuz kliklə-göndər variantıdır; avtomatik göndəriş üçün ayrıca WhatsApp Business API tələb olunur.
-- Ayrı karqo kalkulyatoru yoxdur. Tarif və məzənnələr paneldə **Ayarlar** düyməsindən istənilən vaxt dəyişdirilir.
-- Qeydiyyatdan keçən user avtomatik daxil olur və birbaşa dashboard-a yönləndirilir.
-- Dashboard-dakı **Mağazam** düyməsi hər username üçün şəxsi açıq kataloqu açır. Müştəri sifarişi paneldə **Yeni müştəri sifarişləri** bölməsinə düşür.
-- Müştəri sifarişi “Tamamlandı” ediləndə stok avtomatik azalır.
+## Mağaza və yaddaş
 
-### Avtomatik WhatsApp status mesajı
+Satışda olan məhsul aktiv rezervlər çıxıldıqdan sonra qalan say qədər sifariş edilə bilər. Stokdan artıq sifariş üçün “Ön sifarişlə” seçin. Sıfır qiymətli, satışdan çıxarılmış və qaralama məhsullar mağazada görünmür. İstifadəçi açıq səbətdə qiymət dəyişəndə yeni məbləği yenidən təsdiq edir. QR kod lokal yaradılır. Kart seçimi təhvil zamanı ödənişdir.
 
-Status dəyişəndə avtomatik WhatsApp mesajı göndərmək üçün Cloudflare Worker → **Settings → Variables and Secrets** bölməsində bunları əlavə edin:
+Yeni məhsul şəkilləri ayrıca saxlanılır. IMAGES adlı R2 bağlantısı varsa həmin yaddaş, əks halda D1-də catalog_images istifadə olunur. Əvvəlki şəkillər avtomatik daşınmır. D1 profil şəkli limiti 1 MB-dır. Köhnə məlumat modelinə uyğun olaraq məhsullar və satışlar üçün 1.8 MB JSON həddi qalır. Silinən məhsulun şəkli əvvəlki sifarişlərdə istifadə oluna bildiyindən avtomatik silinmir.
 
-- `WA_TOKEN` — Meta WhatsApp Cloud API access tokeni (**Secret** seçin).
-- `WA_PHONE_NUMBER_ID` — WhatsApp Business göndərən nömrəsinin Phone Number ID-si.
-- `WA_TEMPLATE_NAME` — Meta-da təsdiqlənmiş template adı.
-- `WA_TEMPLATE_LANGUAGE` — template dil kodu, məsələn `az` və ya Meta-da seçdiyiniz kod.
+## Əlavə inteqrasiyalar
 
-Template body-sində iki dəyişən olmalıdır: `{{1}}` müştərinin adı, `{{2}}` sifariş statusu. Bu dəyişənlər əlavə edilməyibsə, sifarişin statusu yenə dəyişir, sadəcə avtomatik mesaj göndərilmir.
+Ödənişli əl axtarışı üçün OPENAI_API_KEY, istəyə görə OPENAI_MODEL, TRY çevirməsi üçün FX_TRY_AZN təyin edin. Avtomatik yoxlama pulsuz axtarışdan istifadə edir. Son 90 gün ərzində hər axtarış üsulu üzrə son 5 yoxlama göstərilir. Tarixçə yeniləmədən sonra toplanır. Qiymət müqayisəsi təxminidir. WhatsApp üçün WA_TOKEN, WA_PHONE_NUMBER_ID və WA_TEMPLATE_NAME lazımdır. Məxfi dəyərləri layihəyə yazmayın.
 
-## Yeni idarəetmə alətləri
-
-- **Profil ayarları:** ad, soyad, username və 4 rəqəmli şifrəni dəyişmək mümkündür.
-- **Stok nəzarəti:** qalan say, minimum stok həddi, az qalan məhsullar, favorilər və sürətli `+ / −` say dəyişimi.
-- **Tarif planları:** Amerika, Türkiyə və İspaniya üçün tarif və məzənnələr birbaşa Ayarlar bölməsindən dəyişdirilir.
-- **Sifariş arxivi:** bitmiş sifarişləri aktiv siyahıdan gizlədib sonradan geri qaytarmaq.
-- **Məhsul idarəetməsi:** kateqoriya, qısa qeyd, axtarış, satılan/satılmayan filteri, silinən məhsulu geri qaytarma, Excel import/export.
-
-Bu səhifələrin hamısı eyni `username`-in D1-dəki şəxsi məlumatlarını oxuyur; başqa user-lərin sifarişləri görünmür.
+QR kitabxanası Kazuhiko Arase tərəfindən hazırlanmış QRCode for JavaScript əsasında qrcode-terminal paketindən uyğunlaşdırılıb. Lisenziya qr.js daxilindədir.

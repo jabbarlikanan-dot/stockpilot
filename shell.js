@@ -133,7 +133,9 @@
       <div class="mobile-drawer-head"><img src="stockpilot-logo.png" alt="StockPilot"><button class="mobile-drawer-close" type="button" aria-label="Menyunu bağla">×</button></div>
       <div class="mobile-drawer-section">
         <div class="mobile-drawer-label">İdarəetmə</div>
-        <a href="dashboard.html">${icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>')}<span>Şəxsi sifarişlər</span></a>
+        <a href="dashboard.html">${icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>')}<span>Alış siyahıları</span></a>
+        <a href="dashboard.html?view=cash">${icon('<path d="M2 4h3l3 12h11l3-9H6 M10 20h.1 M18 20h.1"/>')}<span>Kassa</span></a>
+        <a href="dashboard.html?view=history">${icon('<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2"/>')}<span>Tarixçə</span></a>
         <a href="customer-orders.html">${icon('<path d="M4 6h16v12H4zM8 10h.01M12 10h4M8 14h8"/>')}<span>Müştəri sifarişləri</span></a>
         <a href="inventory.html">${icon('<path d="M4 8h16v12H4zM8 8V5h8v3M8 13h8"/>')}<span>Stok nəzarəti</span></a>
         <button class="mobile-drawer-link" type="button" data-mobile-store>${icon('<path d="M4 10h16v10H4zM6 10V6h12v4M8 14h8"/>')}<span>Mağazam</span></button>

@@ -275,3 +275,12 @@ body { margin: 0; }
 @media (max-width: 760px) {
  .inventory-toolbar .health-filters button { width: auto !important; min-width: max-content; flex: 0 0 auto !important; }
 }
+
+/* StockPilot 2.01 */
+#netPreview{display:grid;gap:8px;padding:14px;border:1px solid var(--line);border-radius:14px;font-size:13px;background:rgba(136,180,81,.08);font-variant-numeric:tabular-nums}
+#netPreview>span{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#netPreview>span:nth-child(4){border-top:1px solid var(--line);padding-top:9px;font-weight:700}
+.net-amount,.stock-net b{font-weight:750;color:var(--lime)}
+.net-amount.negative,.stock-net .negative{color:#ef715e}
+.purchase-card .net-note,.stock-net{display:block;font-size:12px;line-height:1.55;margin-top:4px;overflow-wrap:anywhere;color:var(--muted)}
+.purchase-card .purchase-value>div{white-space:normal;overflow-wrap:anywhere}

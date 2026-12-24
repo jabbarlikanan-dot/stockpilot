@@ -1,6 +1,7 @@
 /* Serialized, versioned saves. Failed snapshots remain recoverable in this tab. */
 (() => {
   let version=null,owner='',chain=Promise.resolve(),pending=0,failed=null,conflict=false,dirty=false;
+  const serialize=({customerOrders,...state})=>JSON.stringify(state);
   const key=()=>`stockpilot-draft:${owner}`;
   function status(text,error=false) {
     let box=document.getElementById('saveStatus');
@@ -14,9 +15,9 @@
   }
   function init(v,id){version=v;owner=id;const draft=sessionStorage.getItem(key());if(draft){try{failed=JSON.parse(draft);conflict=true;dirty=true;status('Əvvəlki saxlanmamış dəyişikliklər var. Endirib müqayisə edin.',true);}catch{sessionStorage.removeItem(key());}}}
   function loaded(v){if(!pending&&!dirty&&!failed)version=v;}
-  function markDirty(state){dirty=true;if(state){failed={raw:JSON.stringify(state),version};try{sessionStorage.setItem(key(),JSON.stringify(failed));}catch{}}status('Saxlanır…');}
+  function markDirty(state){dirty=true;if(state){failed={raw:serialize(state),version};try{sessionStorage.setItem(key(),JSON.stringify(failed));}catch{}}status('Saxlanır…');}
   function save(state) {
-    const raw=JSON.stringify(state);markDirty(state);pending++;
+    const raw=serialize(state);markDirty(state);pending++;
     const work=chain.then(async()=>{
       if(conflict){pending--;status('Başqa səhifədə dəyişiklik var. Yerli nüsxəni endirib səhifəni yeniləyin.',true);return false;}
       try {
